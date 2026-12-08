@@ -3595,9 +3595,10 @@ it needs no `oam:TagResource`, though the reference lists that action beside it.
 tags (SQS's `UntagQueue`, IAM's `UntagRole`, any `UntagResource`) carries their keys alone, and its
 own action is checked with them as `aws:TagKeys`, so "deny `sqs:UntagQueue` when `aws:TagKeys` holds
 `owner`" holds. The keys are a top-level list of strings named `TagKeys` or `TagKeyList` in any case,
-in the body, a Query form (SQS's `TagKey.N`) or the query string (Lambda's `tagKeys`), or one named
-otherwise where its API reference says it lists them: Glue's `TagsToRemove`, "Tags to remove from this
-resource." An operation that adds some tags and removes others, Elastic Beanstalk's
+in the request or in the model (QuickSight's `UntagResource` sends its `TagKeys` as `keys`), in the
+body, a Query form (SQS's `TagKey.N`) or the query string (Lambda's `tagKeys`), or one named otherwise
+where its API reference says it lists them: Glue's `TagsToRemove`, "Tags to remove from this
+resource.", and Service Catalog's `UpdatePortfolio` `RemoveTags`, "The tags to remove." An operation that adds some tags and removes others, Elastic Beanstalk's
 `UpdateTagsForResource`, is checked with the tags its `TagsToAdd` adds and, apart, with the keys its
 `TagsToRemove` lists. A Query form's list is read as the handler serving the operation reads it (SQS's
 `TagKey.N` up to the first missing number, IAM's through its shared list reader), and each other
@@ -3690,7 +3691,11 @@ As with passed roles, an operation Floci does not serve is in the table too.
   and EC2's `CreateIpamPool` `AllocationResourceTag`, "Tags that are required for resources that use CIDRs from
   this IPAM pool". The sentences are vendored in `tools/aws/sources/tag-member-descriptions.json` by
   `tools/aws/fetch_tag_member_descriptions.py`, from each operation's page as the botocore model's `uid` names
-  it, and a description saying neither fails the fetch rather than being guessed.
+  it, and a description saying neither fails the fetch rather than being guessed. Where the API reference does
+  not say, a guide page the fetcher names for the operation may: AWS Marketplace's `StartChangeSet`
+  `ChangeSetTags` is "A list of objects specifying each key name and value for the ChangeSetTags property", and
+  the Catalog API's access control page says "This request adds a tag to the change set that's created with this
+  request by including the tag in the ChangeSetTags property."
 - CloudWatch Logs `CreateLogGroup`, which the Service Reference lists with `logs:TagLogGroup` and
   `logs:TagResource`, needs either: its API reference's `tags` says "To assign tags when you create a log group,
   you must have either the logs:TagResource or logs:TagLogGroup permission", vendored in the same file. Each is
@@ -3707,10 +3712,25 @@ As with passed roles, an operation Floci does not serve is in the table too.
   that sentence grants them (the table's `anyResource`), not on the DB cluster the create itself is
   checked on; the same section grants adding tags to a data group that exists "on data-group:*".
   Floci does not serve data groups yet, so it is checked from the start once it does.
+- AWS Batch's `CreateComputeEnvironment`, which the Service Reference lists with `batch:SetCapacityTags` and
+  `batch:TagResource`, needs `batch:TagResource` for the compute environment's own `tags` and
+  `batch:SetCapacityTags` for its `computeResources.capacityTags` alone, the tags its capacity provider and
+  instances get, as `UpdateComputeEnvironment` does for its own. The Batch User Guide says "batch:SetCapacityTags
+  is a permission-only action. It is not a standalone API operation. Instead, AWS Batch evaluates it as an
+  additional authorization check whenever a CreateComputeEnvironment or UpdateComputeEnvironment request includes
+  capacityTags. If the request does not include capacityTags, the check is not performed.", vendored in the same
+  file by the same fetcher. The capacity tags are checked with `batch:SetCapacityTags` on the compute environment,
+  each as `aws:RequestTag/<key>` and their keys as `aws:TagKeys`, which the action takes, and with neither
+  `batch:TagResource` nor the operation's own action, which take the compute environment's own tags (the table
+  gives the member its own `tagging`). A request including `capacityTags` empty is checked too, with no tags,
+  and a request leaving them out needs no `batch:SetCapacityTags`.
 - Not read: an operation whose request carries no tags, which the Service Reference lists with a
   tagging action all the same (RDS `DeleteDBInstance` and DynamoDB `UpdateTable`, among others), and one whose
   tags are in a structure nested below its top-level members, as EC2's `RequestSpotFleet` holds them in its
-  `SpotFleetRequestConfig` and Bedrock AgentCore's `CreateRegistry` deep in its authorizer configuration. A session's tags also need
+  `SpotFleetRequestConfig` and Bedrock AgentCore's `CreateRegistry` deep in its authorizer configuration, and
+  Batch's `computeResources.tags`, which go to the instances and take `batch:ComputeResourcesTag/<key>` rather
+  than `aws:RequestTag/<key>`. CloudFront's creation tags, a `Tags` structure holding `Items` in an XML body, are
+  not read yet. A session's tags also need
   `sts:TagSession` in the role's trust policy, which is not checked, and service-specific request tag
   keys such as `rds:req-tag/<key>` are not set. S3 checks `s3:PutObjectTagging` for an object it
   creates with tags itself. A REST service is read once Floci routes its requests by operation, as
