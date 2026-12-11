@@ -3,7 +3,7 @@
 # The model ID picks the behavior. $1 is the file where cli-slow writes its child's pid.
 request=$(cat)
 case "$request" in
-  *'"modelId":"cli-text"'*)
+  *'"modelId":"cli-text"'* | *'"modelId":"openai.cli-text"'*)
     echo '{"contentBlockDelta":{"delta":{"text":"Hello from the cli backend"}}}'
     echo '{"messageStop":{"stopReason":"end_turn"}}'
     echo '{"metadata":{"usage":{"inputTokens":3,"outputTokens":5}}}'

@@ -8,6 +8,7 @@ import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.jboss.logging.Logger;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -27,12 +28,12 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /**
- * Answers Converse and ConverseStream by running a developer-configured local command once per
- * request (see {@link CliProtocol} for the stdin/stdout contract). Floci knows nothing about what
+ * Answers Converse, ConverseStream and InvokeModel by running a developer-configured local command
+ * once per request (see {@link CliProtocol} for the stdin/stdout contract). Floci knows nothing about what
  * the command does: it might call a local model, a script, or a CLI that is already signed in.
  * Floci never reads, stores or forwards that command's credentials. At most
  * {@code max-concurrency} commands run at once; further requests wait in order (see {@link CliSlots}).
- * InvokeModel is not supported and fails fast, as with the proxy backend.
+ * InvokeModel reaches the command as a Converse call (see {@link #invokeModel}).
  */
 @ApplicationScoped
 public class CliBackend implements BedrockBackend {
@@ -125,10 +126,22 @@ public class CliBackend implements BedrockBackend {
         }
     }
 
+    /**
+     * Answers InvokeModel through {@link #converse}: the body is translated to a Converse request
+     * (see {@link InvokeModelFormat}), so the command receives an ordinary {@code Converse} call and
+     * the concurrency limit, timeout, cancellation and error mapping are those of Converse. A body
+     * that cannot be translated fails with 400 before any command starts.
+     */
     @Override
     public byte[] invokeModel(String modelId, byte[] body) {
-        throw new AwsException("ValidationException",
-                "InvokeModel is not supported by the bedrock-runtime cli backend; use Converse.", 400);
+        ObjectNode request = InvokeModelFormat.readBody(objectMapper, body);
+        InvokeModelFormat format = InvokeModelFormat.select(modelId, request);
+        ObjectNode response = converse(modelId, format.toConverseRequest(objectMapper, modelId, request));
+        try {
+            return objectMapper.writeValueAsBytes(format.toInvokeModelResponse(objectMapper, modelId, response));
+        } catch (JacksonException e) {
+            throw new AwsException("InternalServerException", "Failed to serialize the InvokeModel response.", 500);
+        }
     }
 
     @Override
