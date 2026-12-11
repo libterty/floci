@@ -13,6 +13,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,7 +38,7 @@ class OpenAiChatCompletionsTest {
                    {"role": "assistant", "content": "Hello! How can I help?"},
                    {"role": "user", "content": [{"type": "text", "text": "Weather?"}]}],
                  "max_completion_tokens": 150, "temperature": 0.7, "top_p": 0.9, "stop": "END"}
-                """));
+                """), false);
 
         assertEquals(json("""
                 {"messages": [
@@ -53,7 +54,7 @@ class OpenAiChatCompletionsTest {
     void toConverseRequest_prefersMaxCompletionTokensOverMaxTokens() {
         ObjectNode converse = OpenAiChatCompletions.toConverseRequest(MAPPER, MODEL_ID, body("""
                 {"messages": [{"role": "user", "content": "hi"}], "max_tokens": 10, "max_completion_tokens": 20}
-                """));
+                """), false);
 
         assertEquals(20, converse.path("inferenceConfig").path("maxTokens").intValue());
     }
@@ -63,7 +64,7 @@ class OpenAiChatCompletionsTest {
         ObjectNode converse = OpenAiChatCompletions.toConverseRequest(MAPPER, MODEL_ID, body("""
                 {"messages": [{"role": "user", "content": "hi"}], "n": 1,
                  "reasoning_effort": "low", "seed": 7}
-                """));
+                """), false);
 
         assertEquals(json("{\"reasoning_effort\": \"low\", \"seed\": 7}"),
                 converse.get("additionalModelRequestFields"));
@@ -83,7 +84,7 @@ class OpenAiChatCompletionsTest {
                      {"id": "call_2", "type": "function", "function": {"name": "get_time", "arguments": ""}}]},
                    {"role": "tool", "tool_call_id": "call_1", "content": "25C"},
                    {"role": "tool", "tool_call_id": "call_2", "content": [{"type": "text", "text": "10:00"}]}]}
-                """));
+                """), false);
 
         assertEquals(json("""
                 {"tools": [
@@ -112,7 +113,7 @@ class OpenAiChatCompletionsTest {
         ObjectNode converse = OpenAiChatCompletions.toConverseRequest(MAPPER, MODEL_ID, body("""
                 {"tools": [{"type": "function", "function": {"name": "f"}}], "tool_choice": %s,
                  "messages": [{"role": "user", "content": "hi"}]}
-                """.formatted(toolChoice)));
+                """.formatted(toolChoice)), false);
 
         assertEquals(json(expected), converse.path("toolConfig").get("toolChoice"));
     }
@@ -154,11 +155,54 @@ class OpenAiChatCompletionsTest {
     })
     void toConverseRequest_rejectsAMalformedBody(String body, String message) {
         AwsException error = assertThrows(AwsException.class,
-                () -> OpenAiChatCompletions.toConverseRequest(MAPPER, MODEL_ID, body(body)));
+                () -> OpenAiChatCompletions.toConverseRequest(MAPPER, MODEL_ID, body(body), false));
 
         assertEquals("ValidationException", error.getErrorCode());
         assertEquals(400, error.getHttpStatus());
         assertEquals(message, error.getMessage());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "{\"stream\": true, \"messages\": [{\"role\": \"user\", \"content\": \"hi\"}]}",
+        "{\"stream\": null, \"messages\": [{\"role\": \"user\", \"content\": \"hi\"}]}",
+        "{\"messages\": [{\"role\": \"user\", \"content\": \"hi\"}]}",
+    })
+    void toConverseRequest_acceptsStreamTrueOrOmittedForInvokeModelWithResponseStream(String body) {
+        ObjectNode converse = OpenAiChatCompletions.toConverseRequest(MAPPER, MODEL_ID, body(body), true);
+
+        assertEquals(json("{\"messages\": [{\"role\": \"user\", \"content\": [{\"text\": \"hi\"}]}]}"), converse);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "false | stream must be true or omitted for InvokeModelWithResponseStream.",
+        "\"yes\" | stream must be true or omitted for InvokeModelWithResponseStream.",
+    })
+    void toConverseRequest_rejectsAStreamThatIsNotTrueForInvokeModelWithResponseStream(String stream, String message) {
+        AwsException error = assertThrows(AwsException.class, () -> OpenAiChatCompletions.toConverseRequest(MAPPER,
+                MODEL_ID, body("{\"stream\": " + stream + ", \"messages\": [{\"role\": \"user\", \"content\": \"hi\"}]}"),
+                true));
+
+        assertEquals(400, error.getHttpStatus());
+        assertEquals(message, error.getMessage());
+    }
+
+    @Test
+    void toConverseRequest_keepsStreamOptionsAwayFromTheCommand() {
+        ObjectNode converse = OpenAiChatCompletions.toConverseRequest(MAPPER, MODEL_ID, body("""
+                {"stream": true, "stream_options": {"include_usage": true},
+                 "messages": [{"role": "user", "content": "hi"}]}
+                """), true);
+
+        assertFalse(converse.has("additionalModelRequestFields"));
+    }
+
+    @Test
+    void includeUsage_readsStreamOptions() {
+        assertTrue(OpenAiChatCompletions.includeUsage(body("{\"stream_options\": {\"include_usage\": true}}")));
+        assertFalse(OpenAiChatCompletions.includeUsage(body("{\"stream_options\": {\"include_usage\": false}}")));
+        assertFalse(OpenAiChatCompletions.includeUsage(body("{}")));
     }
 
     @Test
