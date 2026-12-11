@@ -93,24 +93,42 @@ final class AnthropicMessages {
         for (JsonNode block : converse.path("output").path("message").path("content")) {
             appendResponseBlock(content, block);
         }
-        response.put("stop_reason", stopReason(converse.path("stopReason").stringValue("end_turn")));
-        JsonNode stopSequence = converse.path("additionalModelResponseFields").path("stop_sequence");
-        if (stopSequence.isString()) {
-            response.set("stop_sequence", stopSequence);
-        } else {
-            response.putNull("stop_sequence");
-        }
-        ObjectNode usage = response.putObject("usage");
-        usage.put("input_tokens", InvokeModelBodies.usageCounter(converse, "inputTokens"));
-        usage.put("output_tokens", InvokeModelBodies.usageCounter(converse, "outputTokens"));
-        usage.put("cache_creation_input_tokens", InvokeModelBodies.usageCounter(converse, "cacheWriteInputTokens"));
-        usage.put("cache_read_input_tokens", InvokeModelBodies.usageCounter(converse, "cacheReadInputTokens"));
+        putStop(response, converse);
+        response.set("usage", usage(mapper, converse));
         return response;
     }
 
     /** The Anthropic {@code stop_reason} for a Converse {@code stopReason}. */
     static String stopReason(String converseStopReason) {
         return STOP_REASONS.getOrDefault(converseStopReason, converseStopReason);
+    }
+
+    /**
+     * Puts {@code stop_reason} and {@code stop_sequence} for {@code converse}, a Converse response or a
+     * ConverseStream {@code messageStop}: both carry {@code stopReason} and
+     * {@code additionalModelResponseFields}.
+     */
+    static void putStop(ObjectNode target, JsonNode converse) {
+        target.put("stop_reason", stopReason(converse.path("stopReason").stringValue("end_turn")));
+        JsonNode stopSequence = converse.path("additionalModelResponseFields").path("stop_sequence");
+        if (stopSequence.isString()) {
+            target.set("stop_sequence", stopSequence);
+        } else {
+            target.putNull("stop_sequence");
+        }
+    }
+
+    /**
+     * The Anthropic {@code usage} for {@code converse}, a Converse response or a ConverseStream
+     * {@code metadata}: both carry {@code usage}.
+     */
+    static ObjectNode usage(ObjectMapper mapper, ObjectNode converse) {
+        ObjectNode usage = mapper.createObjectNode();
+        usage.put("input_tokens", InvokeModelBodies.usageCounter(converse, "inputTokens"));
+        usage.put("output_tokens", InvokeModelBodies.usageCounter(converse, "outputTokens"));
+        usage.put("cache_creation_input_tokens", InvokeModelBodies.usageCounter(converse, "cacheWriteInputTokens"));
+        usage.put("cache_read_input_tokens", InvokeModelBodies.usageCounter(converse, "cacheReadInputTokens"));
+        return usage;
     }
 
     /** {@code top_k} goes to {@code additionalModelRequestFields} unchanged, so its range is checked here. */
