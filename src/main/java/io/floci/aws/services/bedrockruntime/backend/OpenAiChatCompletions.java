@@ -20,14 +20,15 @@ import static io.floci.aws.services.bedrockruntime.backend.InvokeModelBodies.pre
  * assistant and tool messages become Converse messages, consecutive ones of the same Converse role
  * joined into one; {@code max_completion_tokens} (or {@code max_tokens}), {@code temperature},
  * {@code top_p} and {@code stop} become {@code inferenceConfig}; every other field except
- * {@code model}, {@code stream} and {@code n} goes unchanged to {@code additionalModelRequestFields}.
- * As on Bedrock, the models take text input only, {@code model} must match the model ID in the
- * path, and {@code stream} must be false.
+ * {@code model}, {@code stream}, {@code stream_options} and {@code n} goes unchanged to
+ * {@code additionalModelRequestFields}. As on Bedrock, the models take text input only,
+ * {@code model} must match the model ID in the path, and {@code stream}, when present, must match the
+ * operation: false for InvokeModel, true for InvokeModelWithResponseStream.
  */
 final class OpenAiChatCompletions {
 
-    private static final Set<String> HANDLED = Set.of("model", "stream", "n", "messages", "max_completion_tokens",
-            "max_tokens", "temperature", "top_p", "stop", "tools", "tool_choice");
+    private static final Set<String> HANDLED = Set.of("model", "stream", "stream_options", "n", "messages",
+            "max_completion_tokens", "max_tokens", "temperature", "top_p", "stop", "tools", "tool_choice");
 
     private static final Map<String, String> FINISH_REASONS = Map.of(
             "tool_use", "tool_calls",
@@ -40,20 +41,22 @@ final class OpenAiChatCompletions {
     }
 
     /**
-     * Builds the Converse request for a Chat Completions body sent to {@code modelId}.
+     * Builds the Converse request for a Chat Completions body sent to {@code modelId}, with
+     * InvokeModelWithResponseStream when {@code stream} is set and InvokeModel otherwise.
      *
      * @throws io.floci.aws.core.common.AwsException a 400 {@code ValidationException} naming the
      *         first field that is missing or malformed
      */
-    static ObjectNode toConverseRequest(ObjectMapper mapper, String modelId, ObjectNode body) {
+    static ObjectNode toConverseRequest(ObjectMapper mapper, String modelId, ObjectNode body, boolean stream) {
         if (body.has("anthropic_version")) {
             throw invalid("The model " + modelId + " takes an OpenAI Chat Completions body; remove anthropic_version.");
         }
         if (present(body, "model") && !modelId.equals(body.get("model").stringValue(null))) {
             throw invalid("model in the request body must match the model ID in the request path.");
         }
-        if (present(body, "stream") && !body.get("stream").isBoolean() || body.path("stream").asBoolean(false)) {
-            throw invalid("stream must be false or omitted for InvokeModel.");
+        if (present(body, "stream") && !(body.get("stream").isBoolean() && body.get("stream").booleanValue() == stream)) {
+            throw invalid(stream ? "stream must be true or omitted for InvokeModelWithResponseStream."
+                    : "stream must be false or omitted for InvokeModel.");
         }
         if (present(body, "n") && InvokeModelBodies.positiveInt(body, "n") != 1) {
             throw invalid("n must be 1.");
@@ -125,16 +128,31 @@ final class OpenAiChatCompletions {
             message.set("tool_calls", toolCalls);
         }
         choice.put("finish_reason", finishReason(converse.path("stopReason").stringValue("end_turn")));
-        ObjectNode usage = response.putObject("usage");
-        usage.put("prompt_tokens", InvokeModelBodies.usageCounter(converse, "inputTokens"));
-        usage.put("completion_tokens", InvokeModelBodies.usageCounter(converse, "outputTokens"));
-        usage.put("total_tokens", InvokeModelBodies.usageCounter(converse, "totalTokens"));
+        response.set("usage", usage(mapper, converse));
         return response;
     }
 
     /** The Chat Completions {@code finish_reason} for a Converse {@code stopReason}. */
     static String finishReason(String converseStopReason) {
         return FINISH_REASONS.getOrDefault(converseStopReason, "stop");
+    }
+
+    /**
+     * The Chat Completions {@code usage} for {@code converse}, a Converse response or a ConverseStream
+     * {@code metadata}: both carry {@code usage}.
+     */
+    static ObjectNode usage(ObjectMapper mapper, ObjectNode converse) {
+        ObjectNode usage = mapper.createObjectNode();
+        usage.put("prompt_tokens", InvokeModelBodies.usageCounter(converse, "inputTokens"));
+        usage.put("completion_tokens", InvokeModelBodies.usageCounter(converse, "outputTokens"));
+        usage.put("total_tokens", InvokeModelBodies.usageCounter(converse, "totalTokens"));
+        return usage;
+    }
+
+    /** Whether the body asks for a final usage chunk with {@code stream_options.include_usage}. */
+    static boolean includeUsage(ObjectNode body) {
+        JsonNode includeUsage = body.path("stream_options").path("include_usage");
+        return includeUsage.isBoolean() && includeUsage.booleanValue();
     }
 
     private static void putMaxTokens(ObjectNode inferenceConfig, ObjectNode body) {

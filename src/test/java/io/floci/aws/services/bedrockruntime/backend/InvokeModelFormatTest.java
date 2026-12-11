@@ -82,7 +82,7 @@ class InvokeModelFormatTest {
 
         assertEquals(InvokeModelFormat.ANTHROPIC_MESSAGES, InvokeModelFormat.select("my-local-model", body));
         AwsException error = assertThrows(AwsException.class,
-                () -> InvokeModelFormat.ANTHROPIC_MESSAGES.toConverseRequest(MAPPER, "my-local-model", body));
+                () -> InvokeModelFormat.ANTHROPIC_MESSAGES.toConverseRequest(MAPPER, "my-local-model", body, false));
         assertEquals("anthropic_version must be bedrock-2023-05-31.", error.getMessage());
     }
 
