@@ -36,6 +36,10 @@ class BedrockRuntimeCliIntegrationTest {
     private static final String REQUEST = """
             {"messages": [{"role": "user", "content": [{"text": "hi"}]}]}
             """;
+    private static final String ANTHROPIC_REQUEST = """
+            {"anthropic_version": "bedrock-2023-05-31", "max_tokens": 64,
+             "messages": [{"role": "user", "content": "hi"}]}
+            """;
 
     @Test
     void converse_returnsTheCommandsAnswer() {
@@ -116,16 +120,68 @@ class BedrockRuntimeCliIntegrationTest {
     }
 
     @Test
-    void invokeModel_isNotSupported() {
+    void invokeModel_answersAnAnthropicMessagesBody() {
         given()
             .contentType("application/json")
             .header("Authorization", AUTH_HEADER)
-            .body("{}")
+            .body(ANTHROPIC_REQUEST)
         .when()
             .post("/model/cli-text/invoke")
         .then()
+            .statusCode(200)
+            .body("type", equalTo("message"))
+            .body("role", equalTo("assistant"))
+            .body("model", equalTo("cli-text"))
+            .body("content[0].type", equalTo("text"))
+            .body("content[0].text", equalTo("Hello from the cli backend"))
+            .body("stop_reason", equalTo("end_turn"))
+            .body("usage.input_tokens", equalTo(3))
+            .body("usage.output_tokens", equalTo(5));
+    }
+
+    @Test
+    void invokeModel_answersAnOpenAiChatCompletionsBody() {
+        given()
+            .contentType("application/json")
+            .header("Authorization", AUTH_HEADER)
+            .body("""
+                    {"messages": [{"role": "user", "content": "hi"}], "max_completion_tokens": 64}
+                    """)
+        .when()
+            .post("/model/openai.cli-text/invoke")
+        .then()
+            .statusCode(200)
+            .body("object", equalTo("chat.completion"))
+            .body("choices[0].message.content", equalTo("Hello from the cli backend"))
+            .body("choices[0].finish_reason", equalTo("stop"))
+            .body("usage.total_tokens", equalTo(8));
+    }
+
+    @Test
+    void invokeModel_mapsAnErrorEventToItsHttpError() {
+        given()
+            .contentType("application/json")
+            .header("Authorization", AUTH_HEADER)
+            .body(ANTHROPIC_REQUEST)
+        .when()
+            .post("/model/cli-throttled/invoke")
+        .then()
+            .statusCode(429)
+            .body("__type", equalTo("ThrottlingException"));
+    }
+
+    @Test
+    void invokeModel_rejectsABodyOfAnotherFormat() {
+        given()
+            .contentType("application/json")
+            .header("Authorization", AUTH_HEADER)
+            .body("{\"inputText\": \"hi\"}")
+        .when()
+            .post("/model/amazon.titan-text-express-v1/invoke")
+        .then()
             .statusCode(400)
-            .body("__type", equalTo("ValidationException"));
+            .body("__type", equalTo("ValidationException"))
+            .body("message", containsString("Anthropic Claude Messages"));
     }
 
     @Test
