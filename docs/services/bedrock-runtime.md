@@ -9,7 +9,7 @@ Three backends are available, selected via `floci.services.bedrock-runtime.backe
 
 - `stub` (default) — no real model inference: every call returns a fixed assistant turn plus synthetic token usage metadata.
 - `proxy` — forwards `Converse` and `ConverseStream` requests to any OpenAI-compatible `/chat/completions` endpoint (Ollama, OpenRouter, LiteLLM, vLLM, ...), translating request/response shapes including tool use. `InvokeModel` still falls back to the stub response in this mode. See [Proxy Backend](#proxy-backend) below.
-- `cli`: runs a command you configure once per `Converse`, `ConverseStream` or `InvokeModel` request, on the machine Floci runs on, and reads the answer from its output. Off unless you select it. See [CLI Backend](#cli-backend) below.
+- `cli`: runs a command you configure once per `Converse`, `ConverseStream`, `InvokeModel` or `InvokeModelWithResponseStream` request, on the machine Floci runs on, and reads the answer from its output. Off unless you select it. See [CLI Backend](#cli-backend) below.
 
 The Bedrock management plane (`aws bedrock ...`: `ListFoundationModels`, `GetFoundationModel`, customization) is not yet emulated.
 
@@ -20,7 +20,7 @@ The Bedrock management plane (`aws bedrock ...`: `ListFoundationModels`, `GetFou
 | `Converse` | `POST /model/{modelId}/converse` | `stub`: returns a static assistant message. `proxy`: forwards to the configured OpenAI-compatible backend and translates the reply. |
 | `InvokeModel` | `POST /model/{modelId}/invoke` | Returns Anthropic-shaped body for `anthropic.*` and `*.anthropic.*` model ids; generic `{"outputs": [...]}` shape otherwise. Not proxied yet: the stub response with the `proxy` backend too. `cli`: translates Anthropic Claude Messages and OpenAI Chat Completions bodies to a Converse call, see [InvokeModel with the cli backend](#invokemodel-with-the-cli-backend). |
 | `ConverseStream` | `POST /model/{modelId}/converse-stream` | `stub`: emits a static assistant turn as `messageStart`/`contentBlockDelta`/`contentBlockStop`/`messageStop`/`metadata` events. `proxy`: forwards a streaming request to the configured OpenAI-compatible backend and translates each SSE chunk into a Bedrock event as it arrives. Text deltas reach the client incrementally, not all at once. Response body is `application/vnd.amazon.eventstream`-framed. If the upstream stream ends without a `finish_reason` or `"[DONE]"` (e.g. a dropped connection), the failure is reported as an in-band `modelStreamErrorException` event, since the HTTP 200 is already committed by the time streaming starts, matching real Bedrock's own behavior for a mid-stream failure. |
-| `InvokeModelWithResponseStream` | `POST /model/{modelId}/invoke-with-response-stream` | Returns 501 `UnsupportedOperationException` |
+| `InvokeModelWithResponseStream` | `POST /model/{modelId}/invoke-with-response-stream` | `stub` and `proxy`: return 501 `UnsupportedOperationException`. `cli`: translates Anthropic Claude Messages and OpenAI Chat Completions bodies to a ConverseStream call and streams the model's own events in `chunk` frames, see [InvokeModel with the cli backend](#invokemodel-with-the-cli-backend). |
 
 `modelId` is URL-decoded by JAX-RS and echoed verbatim. Plain model ids (e.g. `anthropic.claude-3-haiku-20240307-v1:0`), inference-profile ids (e.g. `us.anthropic.claude-3-5-sonnet-20241022-v2:0`), and full ARNs containing slashes (e.g. `arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-3-5-sonnet-20241022-v2:0`) are all accepted.
 
@@ -112,7 +112,7 @@ Every request starts its own process. At most `FLOCI_SERVICES_BEDROCK_RUNTIME_CL
 }
 ```
 
-`operation` is `Converse` or `ConverseStream`. `modelId` is the id from the URL, unchanged. `request` is the caller's Converse body, unchanged; for `InvokeModel`, it is the Converse body Floci translated the caller's body into, and `operation` is `Converse`.
+`operation` is `Converse` or `ConverseStream`. `modelId` is the id from the URL, unchanged. `request` is the caller's Converse body, unchanged; for `InvokeModel` and `InvokeModelWithResponseStream`, it is the Converse body Floci translated the caller's body into, and `operation` is `Converse` and `ConverseStream` respectively.
 
 **Response.** The command prints JSON Lines to standard output. Each line is an object whose only key is a [ConverseStream event](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ConverseStreamOutput.html) name, with that event's body as the value:
 
@@ -166,7 +166,7 @@ When the request times out, Floci returns `ModelTimeoutException` (408), or a `m
 
 ### InvokeModel with the cli backend
 
-Floci translates an `InvokeModel` body into a Converse request, runs the command with `operation` set to `Converse`, and translates the answer back. The command needs nothing beyond the protocol above, and the concurrency limit, timeout, disconnect handling and error mapping are the same as for `Converse`.
+Floci translates an `InvokeModel` body into a Converse request, runs the command with `operation` set to `Converse`, and translates the answer back. `InvokeModelWithResponseStream` takes the same bodies and runs the command with `operation` set to `ConverseStream`, see [Streaming](#streaming-with-invokemodelwithresponsestream). The command needs nothing beyond the protocol above, and the concurrency limit, timeout, disconnect handling and error mapping are the same as for `Converse` and `ConverseStream`.
 
 The model ID decides the body format, as on Bedrock. Floci looks for the provider in the last part of the ID (after the last `/` of an ARN), with or without a cross-Region prefix such as `us.` or `global.`:
 
@@ -189,10 +189,21 @@ OpenAI Chat Completions bodies:
 - `system` and `developer` messages go to `system`. `user`, `assistant` (with `tool_calls`) and `tool` messages become Converse messages; consecutive messages with the same Converse role, such as several tool results, are joined into one.
 - Content is a string or an array of `text` parts: OpenAI models on Bedrock take text input only.
 - `max_completion_tokens` (or `max_tokens`), `temperature`, `top_p` and `stop` go to `inferenceConfig`. Function `tools` and `tool_choice` (`auto`, `required`, or a function) go to `toolConfig`.
-- `model`, when present, must match the model ID in the path; `stream` must be `false` or omitted, and `n` must be 1. Every other field, such as `reasoning_effort`, goes unchanged to `additionalModelRequestFields`.
+- `model`, when present, must match the model ID in the path; `stream` must match the operation (`false` for `InvokeModel`, `true` for `InvokeModelWithResponseStream`) or be omitted, and `n` must be 1. `stream_options` only shapes the stream and does not reach the command. Every other field, such as `reasoning_effort`, goes unchanged to `additionalModelRequestFields`.
 - The response has one choice. Reasoning text comes first in `content`, inside `<reasoning>` tags, as Bedrock returns it. `finish_reason` is `tool_calls` for `tool_use`, `length` for `max_tokens` and `model_context_window_exceeded`, `content_filter` for `content_filtered` and `guardrail_intervened`, and `stop` otherwise.
 
-A body that is not a JSON object, a model whose format is neither of these, a missing or malformed field, document or audio input, server tools such as `bash_20241022`, and `tool_choice` `none` return `400 ValidationException` before the command starts. The `X-Amzn-Bedrock-*` token count and latency response headers are not set.
+A body that is not a JSON object, a model whose format is neither of these, a missing or malformed field, document or audio input, server tools such as `bash_20241022`, and `tool_choice` `none` return `400 ValidationException` before the command starts, for both operations. The `X-Amzn-Bedrock-*` token count and latency response headers are not set.
+
+#### Streaming with InvokeModelWithResponseStream
+
+The response is an `application/vnd.amazon.eventstream` body with the header `X-Amzn-Bedrock-Content-Type: application/json`. Each event is a `chunk` whose `bytes` is the base64 of one JSON stream event of the model's own format, written as soon as the command prints the matching line:
+
+- **Anthropic Claude Messages:** `message_start`, then for each block `content_block_start`, `content_block_delta` and `content_block_stop`, then `message_delta` and `message_stop`. Text blocks use `text_delta`, tool-use blocks `input_json_delta`, and reasoning blocks `thinking_delta`, with the joined signature in one `signature_delta` just before the block's `content_block_stop`. Redacted reasoning arrives whole as a `redacted_thinking` block. Blocks are numbered from 0 in the order they start. `message_start` reports zero usage, since the command reports usage only at the end; `message_delta` carries `stop_reason`, `stop_sequence` and `usage`, mapped as for `InvokeModel`.
+- **OpenAI Chat Completions:** `chat.completion.chunk` objects with one choice. The first delta is `{"role": "assistant", "content": ""}`; text goes in `content`, reasoning text in `content` inside `<reasoning>` tags, and tool calls in `tool_calls`, with the `id` and `function.name` in the first chunk of each call and `function.arguments` fragments after it. The last chunk has an empty delta and the `finish_reason`, mapped as for `InvokeModel`. With `stream_options.include_usage`, one more chunk follows with no choices and the `usage`. No `[DONE]` is sent.
+
+The last event, `message_stop` or the last chunk, also carries `amazon-bedrock-invocationMetrics` with `inputTokenCount`, `outputTokenCount`, `invocationLatency` and `firstByteLatency` in milliseconds.
+
+Errors follow `ConverseStream`: an error before the command's first content event is a regular HTTP error, and one after it is the stream exception from the table above, sent unchanged in place of a `chunk`.
 
 ### Example: a minimal command
 
