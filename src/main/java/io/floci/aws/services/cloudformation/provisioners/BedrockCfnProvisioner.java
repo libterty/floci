@@ -92,8 +92,9 @@ public class BedrockCfnProvisioner implements CfnResourceProvisioner {
     private void provisionGuardrail(StackResource resource, JsonNode props, ProvisionContext ctx) {
         Map<String, String> attributesBefore = Map.copyOf(resource.getAttributes());
         Map<String, String> tags = tags(props, ctx, GUARDRAIL);
-        ObjectNode request = (ObjectNode) CfnApiShapeConverter.convert(ctx.engine().resolveNode(props),
-                GUARDRAIL_API_SHAPE);
+        // Typed as the schema declares, so a threshold written as "0.5" reaches the service as 0.5.
+        ObjectNode request = (ObjectNode) CfnApiShapeConverter.convert(CfnPropertyTypes.readValidated(GUARDRAIL,
+                props, ctx.engine()), GUARDRAIL_API_SHAPE);
         Guardrail guardrail;
         if (ctx.isUpdate() && !CfnResourceDispatcher.isStub(ctx.priorPhysicalId(), attributesBefore)) {
             request.remove("tags");

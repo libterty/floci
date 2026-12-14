@@ -1,5 +1,7 @@
 package io.floci.aws.services.cloudformation;
 
+import io.floci.aws.services.bedrock.BedrockService;
+import io.floci.aws.services.bedrock.model.Guardrail;
 import io.floci.aws.services.cloudformation.model.StackResource;
 import io.floci.aws.services.cloudformation.provisioners.CfnResourceDispatcher;
 import io.floci.aws.testing.AwsTestClients;
@@ -46,6 +48,9 @@ class CloudFormationBedrockGuardrailIntegrationTest {
     @Inject
     CfnResourceDispatcher dispatcher;
 
+    @Inject
+    BedrockService bedrockService;
+
     private static String template(String description, String wordPolicy, String tagValue,
                                    String versionDescription) {
         return """
@@ -59,7 +64,11 @@ class CloudFormationBedrockGuardrailIntegrationTest {
                     "BlockedInputMessaging": "input blocked",
                     "BlockedOutputsMessaging": "output blocked",
                     "ContentPolicyConfig": {
-                      "FiltersConfig": [{"Type": "HATE", "InputStrength": "HIGH", "OutputStrength": "HIGH"}]
+                      "FiltersConfig": [{"Type": "HATE", "InputStrength": "HIGH", "OutputStrength": "HIGH",
+                                         "InputEnabled": "false"}]
+                    },
+                    "ContextualGroundingPolicyConfig": {
+                      "FiltersConfig": [{"Type": "GROUNDING", "Threshold": "0.75", "Enabled": "true"}]
                     }%s,
                     "Tags": [{"Key": "team", "Value": "%s"}]
                   }
@@ -135,6 +144,15 @@ class CloudFormationBedrockGuardrailIntegrationTest {
                 assertEquals("output blocked", draft.blockedOutputsMessaging());
                 assertEquals(GuardrailContentFilterType.HATE, draft.contentPolicy().filters().getFirst().type());
                 assertEquals("forbidden", draft.wordPolicy().words().getFirst().text());
+                assertEquals(Boolean.FALSE, draft.contentPolicy().filters().getFirst().inputEnabled());
+                assertEquals(0.75, draft.contextualGroundingPolicy().filters().getFirst().threshold().doubleValue());
+                assertEquals(Boolean.TRUE, draft.contextualGroundingPolicy().filters().getFirst().enabled());
+                Guardrail stored = bedrockService.getGuardrail(arn, null, REGION.id());
+                JsonNode grounding = stored.getContextualGroundingPolicy().path("filters").get(0);
+                assertTrue(grounding.path("threshold").isNumber(), "the string Threshold must be stored as a number");
+                assertTrue(grounding.path("enabled").isBoolean(), "the string Enabled must be stored as a boolean");
+                assertTrue(stored.getContentPolicy().path("filters").get(0).path("inputEnabled").isBoolean(),
+                        "the string InputEnabled must be stored as a boolean");
                 assertEquals(draft.createdAt(), Instant.parse(CfnStackWaits.output(created, "GuardCreatedAt")));
                 assertEquals(draft.updatedAt(), Instant.parse(CfnStackWaits.output(created, "GuardUpdatedAt")));
                 assertEquals(List.of(Tag.builder().key("team").value("infra").build()), tags(bedrock, arn));
