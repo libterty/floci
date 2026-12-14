@@ -81,8 +81,9 @@ class BedrockCfnProvisionerTest {
 
         verify(bedrock).createApplicationInferenceProfile("example", "example profile", SOURCE,
                 Map.of("team", "ml"), REGION);
-        assertEquals(Set.of(TYPE), provisioner.resourceTypes());
-        assertEquals(Map.of(TYPE, Set.of("Models")), provisioner.jsonAttributes());
+        assertEquals(Set.of(TYPE, "AWS::Bedrock::Guardrail", "AWS::Bedrock::GuardrailVersion"),
+                provisioner.resourceTypes());
+        assertEquals(Set.of("Models"), provisioner.jsonAttributes().get(TYPE));
         assertEquals(ID, resource.getPhysicalId());
         assertEquals(Set.of("InferenceProfileId", "InferenceProfileArn", "InferenceProfileIdentifier",
                 "Status", "Type", "CreatedAt", "UpdatedAt", "Models",
