@@ -73,5 +73,7 @@ provider "aws" {
     batch            = var.endpoint
     neptune          = var.endpoint
     opensearch       = var.endpoint
+    bedrock          = var.endpoint
+    bedrockruntime   = var.endpoint
   }
 }
