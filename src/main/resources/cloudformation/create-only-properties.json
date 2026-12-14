@@ -181,6 +181,11 @@
     "InferenceProfileName",
     "ModelSource"
   ],
+  "AWS::Bedrock::Guardrail": [],
+  "AWS::Bedrock::GuardrailVersion": [
+    "Description",
+    "GuardrailIdentifier"
+  ],
   "AWS::BedrockAgentCore::Memory": [
     "Name",
     "EncryptionKeyArn"

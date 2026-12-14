@@ -5,15 +5,18 @@ import io.floci.aws.core.common.JacksonConfig;
 import io.floci.aws.services.bedrock.BedrockService;
 import io.floci.aws.services.bedrock.BedrockTagValidator;
 import io.floci.aws.services.bedrock.model.ApplicationInferenceProfile;
+import io.floci.aws.services.bedrock.model.Guardrail;
 import io.floci.aws.services.cloudformation.model.StackResource;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import org.jboss.logging.Logger;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,11 +25,31 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 
-/** Provisions an application inference profile through the Bedrock control plane. */
+/**
+ * Provisions application inference profiles, guardrails and guardrail versions through the Bedrock
+ * control plane.
+ *
+ * <p>A guardrail's {@code Ref} is its ARN, the schema's primary identifier, and every property updates
+ * in place: {@code UpdateGuardrail} replaces the whole configuration, and the tags are synced to the
+ * template's set through {@code TagResource} and {@code UntagResource}. A guardrail version's {@code Ref} is {@code <guardrail id>|<version>}, its schema's
+ * primary identifier; both of its properties are create-only, so a change publishes a new version and
+ * the replaced one is deleted once the update commits.
+ */
 @ApplicationScoped
 public class BedrockCfnProvisioner implements CfnResourceProvisioner {
 
+    private static final Logger LOG = Logger.getLogger(BedrockCfnProvisioner.class);
     private static final String TYPE = "AWS::Bedrock::ApplicationInferenceProfile";
+    private static final String GUARDRAIL = "AWS::Bedrock::Guardrail";
+    private static final String GUARDRAIL_VERSION = "AWS::Bedrock::GuardrailVersion";
+    private static final String VERSION_ID_SEPARATOR = "|";
+    private static final String EMPTY_LIST = "[]";
+    /** The CloudFormation names that differ from the API's beyond the case of the first letter. */
+    private static final CfnApiShapeConverter.Rules GUARDRAIL_API_SHAPE = new CfnApiShapeConverter.Rules(
+            Map.of("KmsKeyArn", "kmsKeyId",
+                    "ContentFiltersTierConfig", "tierConfig",
+                    "TopicsTierConfig", "tierConfig"),
+            Set.of(), Set.of(), true);
     private static final String NOT_FOUND = "ResourceNotFoundException";
     private static final String PRIOR_TAGS = "__FlociBedrockProfilePriorTags";
     private static final String MANAGED_TAG_KEYS = "__FlociBedrockProfileManagedTagKeys";
@@ -41,21 +64,104 @@ public class BedrockCfnProvisioner implements CfnResourceProvisioner {
 
     @Override
     public Set<String> resourceTypes() {
-        return Set.of(TYPE);
+        return Set.of(TYPE, GUARDRAIL, GUARDRAIL_VERSION);
     }
 
     @Override
     public Map<String, Set<String>> jsonAttributes() {
-        return Map.of(TYPE, Set.of("Models"));
+        return Map.of(TYPE, Set.of("Models"),
+                GUARDRAIL, Set.of("FailureRecommendations", "StatusReasons"));
     }
 
     @Override
     public void provision(StackResource resource, JsonNode properties, ProvisionContext ctx) {
+        switch (resource.getResourceType()) {
+            case TYPE -> provisionProfile(resource, properties, ctx);
+            case GUARDRAIL -> provisionGuardrail(resource, properties, ctx);
+            case GUARDRAIL_VERSION -> provisionGuardrailVersion(resource, properties, ctx);
+            default -> throw new AwsException("InternalFailure",
+                    "Unsupported Bedrock resource type " + resource.getResourceType(), 500);
+        }
+    }
+
+    /**
+     * Creates the guardrail, or on update applies the template through {@code UpdateGuardrail}, which
+     * clears every policy the template no longer declares, and syncs the tags to the template's set through
+     * {@code TagResource} and {@code UntagResource}.
+     */
+    private void provisionGuardrail(StackResource resource, JsonNode props, ProvisionContext ctx) {
         Map<String, String> attributesBefore = Map.copyOf(resource.getAttributes());
-        String name = required(ctx.resolveOptional(properties, "InferenceProfileName"), "InferenceProfileName");
+        Map<String, String> tags = tags(props, ctx, GUARDRAIL);
+        ObjectNode request = (ObjectNode) CfnApiShapeConverter.convert(ctx.engine().resolveNode(props),
+                GUARDRAIL_API_SHAPE);
+        Guardrail guardrail;
+        if (ctx.isUpdate() && !CfnResourceDispatcher.isStub(ctx.priorPhysicalId(), attributesBefore)) {
+            request.remove("tags");
+            guardrail = bedrockService.updateGuardrail(ctx.priorPhysicalId(), request, ctx.region());
+            reconcileGuardrailTags(guardrail.getGuardrailArn(), tags, ctx.region());
+        } else {
+            guardrail = bedrockService.createGuardrail(request, ctx.region());
+        }
+        publishGuardrail(resource, guardrail);
+        ReplacementCleanup.record(resource, ctx, attributesBefore);
+    }
+
+    private void reconcileGuardrailTags(String arn, Map<String, String> desired, String region) {
+        List<String> stale = ProvisionContext.staleTagKeys(bedrockService.listTags(arn, region), desired);
+        if (!stale.isEmpty()) {
+            bedrockService.untagResource(arn, stale, region);
+        }
+        if (!desired.isEmpty()) {
+            bedrockService.tagResource(arn, desired, region);
+        }
+    }
+
+    private static void publishGuardrail(StackResource resource, Guardrail guardrail) {
+        resource.setPhysicalId(guardrail.getGuardrailArn());
+        resource.getAttributes().put("GuardrailArn", guardrail.getGuardrailArn());
+        resource.getAttributes().put("GuardrailId", guardrail.getGuardrailId());
+        resource.getAttributes().put("Version", guardrail.getVersion());
+        resource.getAttributes().put("Status", BedrockService.READY);
+        resource.getAttributes().put("StatusReasons", EMPTY_LIST);
+        resource.getAttributes().put("FailureRecommendations", EMPTY_LIST);
+        resource.getAttributes().put("CreatedAt", timestamp(guardrail.getCreatedAt()));
+        resource.getAttributes().put("UpdatedAt", timestamp(guardrail.getUpdatedAt()));
+    }
+
+    /**
+     * Publishes a numbered version of the guardrail. Both properties are create-only, so an update that
+     * changes either publishes a new version, and the replaced one is deleted once the update commits.
+     */
+    private void provisionGuardrailVersion(StackResource resource, JsonNode props, ProvisionContext ctx) {
+        Map<String, String> attributesBefore = Map.copyOf(resource.getAttributes());
+        String identifier = required(ctx.resolveOptional(props, "GuardrailIdentifier"),
+                GUARDRAIL_VERSION, "GuardrailIdentifier");
+        String description = ctx.resolveOptional(props, "Description");
+        GuardrailVersionId prior = ctx.isUpdate() ? GuardrailVersionId.parse(ctx.priorPhysicalId()) : null;
+        Guardrail version;
+        if (prior != null && !ctx.changes(GUARDRAIL_VERSION, props).requiresReplacement()) {
+            version = bedrockService.getGuardrail(prior.guardrailId(), prior.version(), ctx.region());
+        } else {
+            version = bedrockService.createGuardrailVersion(identifier, description, ctx.region());
+        }
+        resource.setPhysicalId(version.getGuardrailId() + VERSION_ID_SEPARATOR + version.getVersion());
+        resource.getAttributes().put("GuardrailArn", version.getGuardrailArn());
+        resource.getAttributes().put("GuardrailId", version.getGuardrailId());
+        resource.getAttributes().put("Version", version.getVersion());
+        ReplacementCleanup.record(resource, ctx, attributesBefore);
+    }
+
+    private static String timestamp(Instant instant) {
+        return instant == null ? "" : instant.toString();
+    }
+
+    private void provisionProfile(StackResource resource, JsonNode properties, ProvisionContext ctx) {
+        Map<String, String> attributesBefore = Map.copyOf(resource.getAttributes());
+        String name = required(ctx.resolveOptional(properties, "InferenceProfileName"), TYPE,
+                "InferenceProfileName");
         String description = ctx.resolveOptional(properties, "Description");
         String source = modelSource(properties, ctx);
-        Map<String, String> tags = tags(properties, ctx);
+        Map<String, String> tags = tags(properties, ctx, TYPE);
         Set<String> previouslyManagedTagKeys = managedTagKeys(attributesBefore);
 
         ApplicationInferenceProfile existing = ctx.isUpdate()
@@ -93,20 +199,20 @@ public class BedrockCfnProvisioner implements CfnResourceProvisioner {
     private static String modelSource(JsonNode properties, ProvisionContext ctx) {
         JsonNode source = properties == null ? null : properties.get("ModelSource");
         String copyFrom = source == null ? null : ctx.engine().resolve(source.path("CopyFrom"));
-        return required(copyFrom, "ModelSource.CopyFrom");
+        return required(copyFrom, TYPE, "ModelSource.CopyFrom");
     }
 
-    private static Map<String, String> tags(JsonNode properties, ProvisionContext ctx) {
+    private static Map<String, String> tags(JsonNode properties, ProvisionContext ctx, String type) {
         if (properties == null || !properties.has("Tags")) {
             return Map.of();
         }
         JsonNode resolved = ctx.engine().resolveNode(properties.get("Tags"));
         if (resolved == null || !resolved.isArray()) {
-            throw new AwsException("ValidationError", TYPE + " Tags must be an array.", 400);
+            throw new AwsException("ValidationError", type + " Tags must be an array.", 400);
         }
-        BedrockService.validateTagListSize(resolved, "ValidationError", TYPE + " Tags");
+        BedrockService.validateTagListSize(resolved, "ValidationError", type + " Tags");
         BedrockTagValidator.validate(resolved, "Key", "Value", "ValidationError",
-                TYPE + " Tags");
+                type + " Tags");
         Map<String, String> tags = new LinkedHashMap<>();
         for (JsonNode tag : resolved) {
             tags.put(tag.path("Key").stringValue(null), tag.path("Value").stringValue(null));
@@ -114,9 +220,9 @@ public class BedrockCfnProvisioner implements CfnResourceProvisioner {
         return tags;
     }
 
-    private static String required(String value, String property) {
+    private static String required(String value, String type, String property) {
         if (value == null || value.isBlank()) {
-            throw new AwsException("ValidationError", TYPE + " requires " + property, 400);
+            throw new AwsException("ValidationError", type + " requires " + property, 400);
         }
         return value;
     }
@@ -257,7 +363,34 @@ public class BedrockCfnProvisioner implements CfnResourceProvisioner {
         if (physicalId == null || physicalId.isBlank()) {
             return;
         }
-        CfnDeletes.safeDelete("Bedrock application inference profile", physicalId,
-                () -> bedrockService.deleteApplicationInferenceProfile(physicalId, region), NOT_FOUND);
+        switch (resourceType) {
+            case GUARDRAIL -> CfnDeletes.safeDelete("Bedrock guardrail", physicalId,
+                    () -> bedrockService.deleteGuardrail(physicalId, null, region), NOT_FOUND);
+            case GUARDRAIL_VERSION -> {
+                GuardrailVersionId id = GuardrailVersionId.parse(physicalId);
+                if (id == null) {
+                    // A dispatcher stub from before this type was provisioned names no version.
+                    LOG.infov("Bedrock guardrail version {0} names no version; nothing to delete", physicalId);
+                    return;
+                }
+                CfnDeletes.safeDelete("Bedrock guardrail version", physicalId,
+                        () -> bedrockService.deleteGuardrail(id.guardrailId(), id.version(), region), NOT_FOUND);
+            }
+            default -> CfnDeletes.safeDelete("Bedrock application inference profile", physicalId,
+                    () -> bedrockService.deleteApplicationInferenceProfile(physicalId, region), NOT_FOUND);
+        }
+    }
+
+    /** A guardrail version's physical id, {@code <guardrail id>|<version>}. */
+    private record GuardrailVersionId(String guardrailId, String version) {
+
+        /** The parts of {@code physicalId}, or null when it is not a guardrail version's id. */
+        static GuardrailVersionId parse(String physicalId) {
+            int separator = physicalId.indexOf(VERSION_ID_SEPARATOR);
+            if (separator <= 0 || separator == physicalId.length() - 1) {
+                return null;
+            }
+            return new GuardrailVersionId(physicalId.substring(0, separator), physicalId.substring(separator + 1));
+        }
     }
 }

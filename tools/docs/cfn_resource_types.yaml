@@ -281,6 +281,8 @@ notes:
   AWS::CloudFront::Function: '`KeyValueStoreAssociations` is ignored'
   AWS::GuardDuty::MalwareProtectionPlan: 'management plane only: no scan runs, so the plan stays ACTIVE; Ref returns the plan id; a BucketName change is rejected'
   AWS::Bedrock::ApplicationInferenceProfile: 'Ref returns the profile id; InferenceProfileArn and InferenceProfileId are available through GetAtt'
+  AWS::Bedrock::Guardrail: 'Ref returns the guardrail ARN; every property updates in place through UpdateGuardrail; tags are synced through TagResource and UntagResource; Status is always READY and StatusReasons and FailureRecommendations are empty'
+  AWS::Bedrock::GuardrailVersion: 'Ref returns the guardrail id and the version number joined by a pipe; a GuardrailIdentifier or Description change publishes a new version and deletes the old one'
   AWS::BedrockAgentCore::Runtime: 'Ref returns the AgentRuntimeId; CapacityProviderConfiguration, FilesystemConfigurations, LifecycleConfiguration, PlatformVersion and RequestHeaderConfiguration are accepted and not stored'
   AWS::BedrockAgentCore::RuntimeEndpoint: 'Ref returns the endpoint ARN'
   AWS::BedrockAgentCore::Memory: 'Ref returns the memory ARN; MemoryStrategies, IndexedKeys, NamespaceKeys and StreamDeliveryResources are accepted and not stored'
