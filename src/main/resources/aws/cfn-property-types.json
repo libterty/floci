@@ -2,11 +2,12 @@
   "_source": {
     "generator": "tools/aws/regen_cfn_property_types.py",
     "schemas": "https://schema.cloudformation.us-east-1.amazonaws.com/CloudformationSchema.zip",
-    "retrieved": "2026-12-11",
+    "retrieved": "2026-12-14",
     "note": "make cfn-property-types-verify checks the file against AWS."
   },
   "operations": {
     "AWS::AutoScaling::LaunchConfiguration": "AWS::AutoScaling::LaunchConfiguration",
+    "AWS::Bedrock::Guardrail": "AWS::Bedrock::Guardrail",
     "AWS::CloudWatch::OTelEnrichment": "AWS::CloudWatch::OTelEnrichment",
     "AWS::CloudWatch::ResourceMetricsConfiguration": "AWS::CloudWatch::ResourceMetricsConfiguration",
     "AWS::DSQL::Cluster": "AWS::DSQL::Cluster",
@@ -112,6 +113,465 @@
         "HttpTokens": "String",
         "HttpEndpoint": "String"
       }
+    },
+    "AWS::Bedrock::Guardrail": {
+      "type": "structure",
+      "members": {
+        "BlockedInputMessaging": "AWS::Bedrock::Guardrail.BlockedInputMessaging",
+        "BlockedOutputsMessaging": "AWS::Bedrock::Guardrail.BlockedOutputsMessaging",
+        "AutomatedReasoningPolicyConfig": "AWS::Bedrock::Guardrail/AutomatedReasoningPolicyConfig",
+        "ContentPolicyConfig": "AWS::Bedrock::Guardrail/ContentPolicyConfig",
+        "ContextualGroundingPolicyConfig": "AWS::Bedrock::Guardrail/ContextualGroundingPolicyConfig",
+        "CreatedAt": "String",
+        "CrossRegionConfig": "AWS::Bedrock::Guardrail/GuardrailCrossRegionConfig",
+        "Description": "AWS::Bedrock::Guardrail.Description",
+        "FailureRecommendations": "AWS::Bedrock::Guardrail.FailureRecommendations",
+        "GuardrailArn": "AWS::Bedrock::Guardrail.GuardrailArn",
+        "GuardrailId": "AWS::Bedrock::Guardrail.GuardrailId",
+        "KmsKeyArn": "AWS::Bedrock::Guardrail.KmsKeyArn",
+        "Name": "AWS::Bedrock::Guardrail.Name",
+        "SensitiveInformationPolicyConfig": "AWS::Bedrock::Guardrail/SensitiveInformationPolicyConfig",
+        "Status": "AWS::Bedrock::Guardrail/GuardrailStatus",
+        "StatusReasons": "AWS::Bedrock::Guardrail.StatusReasons",
+        "Tags": "AWS::Bedrock::Guardrail.Tags",
+        "TopicPolicyConfig": "AWS::Bedrock::Guardrail/TopicPolicyConfig",
+        "UpdatedAt": "String",
+        "Version": "AWS::Bedrock::Guardrail.Version",
+        "WordPolicyConfig": "AWS::Bedrock::Guardrail/WordPolicyConfig"
+      },
+      "required": [
+        "Name",
+        "BlockedInputMessaging",
+        "BlockedOutputsMessaging"
+      ]
+    },
+    "AWS::Bedrock::Guardrail.BlockedInputMessaging": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "AWS::Bedrock::Guardrail.BlockedOutputsMessaging": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "AWS::Bedrock::Guardrail.Description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "AWS::Bedrock::Guardrail.FailureRecommendations": {
+      "type": "list",
+      "member": "AWS::Bedrock::Guardrail.FailureRecommendations[]",
+      "maxItems": 100
+    },
+    "AWS::Bedrock::Guardrail.FailureRecommendations[]": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "AWS::Bedrock::Guardrail.GuardrailArn": {
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^arn:aws(-[^:]+)?:bedrock:[a-z0-9-]{1,20}:[0-9]{12}:guardrail/[a-z0-9]+$"
+    },
+    "AWS::Bedrock::Guardrail.GuardrailId": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+$"
+    },
+    "AWS::Bedrock::Guardrail.KmsKeyArn": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "^arn:aws(-[^:]+)?:kms:[a-zA-Z0-9-]*:[0-9]{12}:key/[a-zA-Z0-9-]{36}$"
+    },
+    "AWS::Bedrock::Guardrail.Name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50,
+      "pattern": "^[0-9a-zA-Z-_]+$"
+    },
+    "AWS::Bedrock::Guardrail.StatusReasons": {
+      "type": "list",
+      "member": "AWS::Bedrock::Guardrail.StatusReasons[]",
+      "maxItems": 100
+    },
+    "AWS::Bedrock::Guardrail.StatusReasons[]": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "AWS::Bedrock::Guardrail.Tags": {
+      "type": "list",
+      "member": "AWS::Bedrock::Guardrail/Tag",
+      "minItems": 0,
+      "maxItems": 200
+    },
+    "AWS::Bedrock::Guardrail.Version": {
+      "type": "string",
+      "pattern": "^(([1-9][0-9]{0,7})|(DRAFT))$"
+    },
+    "AWS::Bedrock::Guardrail/AutomatedReasoningPolicyConfig": {
+      "type": "structure",
+      "members": {
+        "ConfidenceThreshold": "Double",
+        "Policies": "AWS::Bedrock::Guardrail/AutomatedReasoningPolicyConfig.Policies"
+      },
+      "required": [
+        "Policies"
+      ]
+    },
+    "AWS::Bedrock::Guardrail/AutomatedReasoningPolicyConfig.Policies": {
+      "type": "list",
+      "member": "AWS::Bedrock::Guardrail/AutomatedReasoningPolicyConfig.Policies[]",
+      "minItems": 1,
+      "maxItems": 2,
+      "uniqueItems": true
+    },
+    "AWS::Bedrock::Guardrail/AutomatedReasoningPolicyConfig.Policies[]": {
+      "type": "string",
+      "minLength": 15,
+      "maxLength": 2048,
+      "pattern": "^arn:aws(-[^:]+)?:bedrock:[a-z0-9-]{1,20}:[0-9]{12}:automated-reasoning-policy\\/[a-z0-9]{12}(:([1-9][0-9]{0,11}))?$"
+    },
+    "AWS::Bedrock::Guardrail/ContentFilterAction": {
+      "type": "string"
+    },
+    "AWS::Bedrock::Guardrail/ContentFilterConfig": {
+      "type": "structure",
+      "members": {
+        "Type": "AWS::Bedrock::Guardrail/ContentFilterType",
+        "InputStrength": "AWS::Bedrock::Guardrail/FilterStrength",
+        "OutputStrength": "AWS::Bedrock::Guardrail/FilterStrength",
+        "InputModalities": "AWS::Bedrock::Guardrail/ContentFilterConfig.InputModalities",
+        "OutputModalities": "AWS::Bedrock::Guardrail/ContentFilterConfig.OutputModalities",
+        "InputAction": "AWS::Bedrock::Guardrail/ContentFilterAction",
+        "OutputAction": "AWS::Bedrock::Guardrail/ContentFilterAction",
+        "InputEnabled": "Boolean",
+        "OutputEnabled": "Boolean"
+      },
+      "required": [
+        "InputStrength",
+        "OutputStrength",
+        "Type"
+      ]
+    },
+    "AWS::Bedrock::Guardrail/ContentFilterConfig.InputModalities": {
+      "type": "list",
+      "member": "AWS::Bedrock::Guardrail/Modality",
+      "minItems": 1
+    },
+    "AWS::Bedrock::Guardrail/ContentFilterConfig.OutputModalities": {
+      "type": "list",
+      "member": "AWS::Bedrock::Guardrail/Modality",
+      "minItems": 1
+    },
+    "AWS::Bedrock::Guardrail/ContentFilterType": {
+      "type": "string"
+    },
+    "AWS::Bedrock::Guardrail/ContentFiltersTierName": {
+      "type": "string"
+    },
+    "AWS::Bedrock::Guardrail/ContentPolicyConfig": {
+      "type": "structure",
+      "members": {
+        "FiltersConfig": "AWS::Bedrock::Guardrail/ContentPolicyConfig.FiltersConfig",
+        "ContentFiltersTierConfig": "AWS::Bedrock::Guardrail/ContentPolicyConfig.ContentFiltersTierConfig"
+      },
+      "required": [
+        "FiltersConfig"
+      ]
+    },
+    "AWS::Bedrock::Guardrail/ContentPolicyConfig.ContentFiltersTierConfig": {
+      "type": "structure",
+      "members": {
+        "TierName": "AWS::Bedrock::Guardrail/ContentFiltersTierName"
+      },
+      "required": [
+        "TierName"
+      ]
+    },
+    "AWS::Bedrock::Guardrail/ContentPolicyConfig.FiltersConfig": {
+      "type": "list",
+      "member": "AWS::Bedrock::Guardrail/ContentFilterConfig",
+      "minItems": 1,
+      "maxItems": 6
+    },
+    "AWS::Bedrock::Guardrail/ContextualGroundingAction": {
+      "type": "string"
+    },
+    "AWS::Bedrock::Guardrail/ContextualGroundingFilterConfig": {
+      "type": "structure",
+      "members": {
+        "Type": "AWS::Bedrock::Guardrail/ContextualGroundingFilterType",
+        "Threshold": "Double",
+        "Action": "AWS::Bedrock::Guardrail/ContextualGroundingAction",
+        "Enabled": "Boolean"
+      },
+      "required": [
+        "Threshold",
+        "Type"
+      ]
+    },
+    "AWS::Bedrock::Guardrail/ContextualGroundingFilterType": {
+      "type": "string"
+    },
+    "AWS::Bedrock::Guardrail/ContextualGroundingPolicyConfig": {
+      "type": "structure",
+      "members": {
+        "FiltersConfig": "AWS::Bedrock::Guardrail/ContextualGroundingPolicyConfig.FiltersConfig"
+      },
+      "required": [
+        "FiltersConfig"
+      ]
+    },
+    "AWS::Bedrock::Guardrail/ContextualGroundingPolicyConfig.FiltersConfig": {
+      "type": "list",
+      "member": "AWS::Bedrock::Guardrail/ContextualGroundingFilterConfig",
+      "minItems": 1
+    },
+    "AWS::Bedrock::Guardrail/FilterStrength": {
+      "type": "string"
+    },
+    "AWS::Bedrock::Guardrail/GuardrailCrossRegionConfig": {
+      "type": "structure",
+      "members": {
+        "GuardrailProfileArn": "AWS::Bedrock::Guardrail/GuardrailCrossRegionConfig.GuardrailProfileArn"
+      },
+      "required": [
+        "GuardrailProfileArn"
+      ]
+    },
+    "AWS::Bedrock::Guardrail/GuardrailCrossRegionConfig.GuardrailProfileArn": {
+      "type": "string",
+      "minLength": 15,
+      "maxLength": 2048,
+      "pattern": "^arn:aws(-[^:]+)?:bedrock:[a-z0-9-]{1,20}:[0-9]{12}:guardrail-profile/[a-z0-9-]+[.]{1}guardrail[.]{1}v[0-9:]+$"
+    },
+    "AWS::Bedrock::Guardrail/GuardrailStatus": {
+      "type": "string"
+    },
+    "AWS::Bedrock::Guardrail/ManagedWordsConfig": {
+      "type": "structure",
+      "members": {
+        "Type": "AWS::Bedrock::Guardrail/ManagedWordsType",
+        "InputAction": "AWS::Bedrock::Guardrail/WordAction",
+        "OutputAction": "AWS::Bedrock::Guardrail/WordAction",
+        "InputEnabled": "Boolean",
+        "OutputEnabled": "Boolean"
+      },
+      "required": [
+        "Type"
+      ]
+    },
+    "AWS::Bedrock::Guardrail/ManagedWordsType": {
+      "type": "string"
+    },
+    "AWS::Bedrock::Guardrail/Modality": {
+      "type": "string"
+    },
+    "AWS::Bedrock::Guardrail/PiiEntityConfig": {
+      "type": "structure",
+      "members": {
+        "Type": "AWS::Bedrock::Guardrail/PiiEntityType",
+        "Action": "AWS::Bedrock::Guardrail/SensitiveInformationAction",
+        "InputAction": "AWS::Bedrock::Guardrail/SensitiveInformationAction",
+        "OutputAction": "AWS::Bedrock::Guardrail/SensitiveInformationAction",
+        "InputEnabled": "Boolean",
+        "OutputEnabled": "Boolean"
+      },
+      "required": [
+        "Action",
+        "Type"
+      ]
+    },
+    "AWS::Bedrock::Guardrail/PiiEntityType": {
+      "type": "string"
+    },
+    "AWS::Bedrock::Guardrail/RegexConfig": {
+      "type": "structure",
+      "members": {
+        "Name": "AWS::Bedrock::Guardrail/RegexConfig.Name",
+        "Description": "AWS::Bedrock::Guardrail/RegexConfig.Description",
+        "Pattern": "AWS::Bedrock::Guardrail/RegexConfig.Pattern",
+        "Action": "AWS::Bedrock::Guardrail/SensitiveInformationAction",
+        "InputAction": "AWS::Bedrock::Guardrail/SensitiveInformationAction",
+        "OutputAction": "AWS::Bedrock::Guardrail/SensitiveInformationAction",
+        "InputEnabled": "Boolean",
+        "OutputEnabled": "Boolean"
+      },
+      "required": [
+        "Action",
+        "Name",
+        "Pattern"
+      ]
+    },
+    "AWS::Bedrock::Guardrail/RegexConfig.Description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000
+    },
+    "AWS::Bedrock::Guardrail/RegexConfig.Name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "AWS::Bedrock::Guardrail/RegexConfig.Pattern": {
+      "type": "string",
+      "minLength": 1
+    },
+    "AWS::Bedrock::Guardrail/SensitiveInformationAction": {
+      "type": "string"
+    },
+    "AWS::Bedrock::Guardrail/SensitiveInformationPolicyConfig": {
+      "type": "structure",
+      "members": {
+        "PiiEntitiesConfig": "AWS::Bedrock::Guardrail/SensitiveInformationPolicyConfig.PiiEntitiesConfig",
+        "RegexesConfig": "AWS::Bedrock::Guardrail/SensitiveInformationPolicyConfig.RegexesConfig"
+      }
+    },
+    "AWS::Bedrock::Guardrail/SensitiveInformationPolicyConfig.PiiEntitiesConfig": {
+      "type": "list",
+      "member": "AWS::Bedrock::Guardrail/PiiEntityConfig",
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "AWS::Bedrock::Guardrail/SensitiveInformationPolicyConfig.RegexesConfig": {
+      "type": "list",
+      "member": "AWS::Bedrock::Guardrail/RegexConfig",
+      "minItems": 1
+    },
+    "AWS::Bedrock::Guardrail/Tag": {
+      "type": "structure",
+      "members": {
+        "Key": "AWS::Bedrock::Guardrail/Tag.Key",
+        "Value": "AWS::Bedrock::Guardrail/Tag.Value"
+      },
+      "required": [
+        "Key",
+        "Value"
+      ]
+    },
+    "AWS::Bedrock::Guardrail/Tag.Key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[a-zA-Z0-9\\s._:/=+@-]*$"
+    },
+    "AWS::Bedrock::Guardrail/Tag.Value": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 256,
+      "pattern": "^[a-zA-Z0-9\\s._:/=+@-]*$"
+    },
+    "AWS::Bedrock::Guardrail/TopicAction": {
+      "type": "string"
+    },
+    "AWS::Bedrock::Guardrail/TopicConfig": {
+      "type": "structure",
+      "members": {
+        "Name": "AWS::Bedrock::Guardrail/TopicConfig.Name",
+        "Definition": "AWS::Bedrock::Guardrail/TopicConfig.Definition",
+        "Examples": "AWS::Bedrock::Guardrail/TopicConfig.Examples",
+        "Type": "AWS::Bedrock::Guardrail/TopicType",
+        "InputAction": "AWS::Bedrock::Guardrail/TopicAction",
+        "OutputAction": "AWS::Bedrock::Guardrail/TopicAction",
+        "InputEnabled": "Boolean",
+        "OutputEnabled": "Boolean"
+      },
+      "required": [
+        "Definition",
+        "Name",
+        "Type"
+      ]
+    },
+    "AWS::Bedrock::Guardrail/TopicConfig.Definition": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000
+    },
+    "AWS::Bedrock::Guardrail/TopicConfig.Examples": {
+      "type": "list",
+      "member": "AWS::Bedrock::Guardrail/TopicConfig.Examples[]",
+      "minItems": 0
+    },
+    "AWS::Bedrock::Guardrail/TopicConfig.Examples[]": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "AWS::Bedrock::Guardrail/TopicConfig.Name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "pattern": "^[0-9a-zA-Z-_ !?.]+$"
+    },
+    "AWS::Bedrock::Guardrail/TopicPolicyConfig": {
+      "type": "structure",
+      "members": {
+        "TopicsConfig": "AWS::Bedrock::Guardrail/TopicPolicyConfig.TopicsConfig",
+        "TopicsTierConfig": "AWS::Bedrock::Guardrail/TopicPolicyConfig.TopicsTierConfig"
+      },
+      "required": [
+        "TopicsConfig"
+      ]
+    },
+    "AWS::Bedrock::Guardrail/TopicPolicyConfig.TopicsConfig": {
+      "type": "list",
+      "member": "AWS::Bedrock::Guardrail/TopicConfig",
+      "minItems": 1
+    },
+    "AWS::Bedrock::Guardrail/TopicPolicyConfig.TopicsTierConfig": {
+      "type": "structure",
+      "members": {
+        "TierName": "AWS::Bedrock::Guardrail/TopicsTierName"
+      },
+      "required": [
+        "TierName"
+      ]
+    },
+    "AWS::Bedrock::Guardrail/TopicType": {
+      "type": "string"
+    },
+    "AWS::Bedrock::Guardrail/TopicsTierName": {
+      "type": "string"
+    },
+    "AWS::Bedrock::Guardrail/WordAction": {
+      "type": "string"
+    },
+    "AWS::Bedrock::Guardrail/WordConfig": {
+      "type": "structure",
+      "members": {
+        "Text": "AWS::Bedrock::Guardrail/WordConfig.Text",
+        "InputAction": "AWS::Bedrock::Guardrail/WordAction",
+        "OutputAction": "AWS::Bedrock::Guardrail/WordAction",
+        "InputEnabled": "Boolean",
+        "OutputEnabled": "Boolean"
+      },
+      "required": [
+        "Text"
+      ]
+    },
+    "AWS::Bedrock::Guardrail/WordConfig.Text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "AWS::Bedrock::Guardrail/WordPolicyConfig": {
+      "type": "structure",
+      "members": {
+        "WordsConfig": "AWS::Bedrock::Guardrail/WordPolicyConfig.WordsConfig",
+        "ManagedWordListsConfig": "AWS::Bedrock::Guardrail/WordPolicyConfig.ManagedWordListsConfig"
+      }
+    },
+    "AWS::Bedrock::Guardrail/WordPolicyConfig.ManagedWordListsConfig": {
+      "type": "list",
+      "member": "AWS::Bedrock::Guardrail/ManagedWordsConfig"
+    },
+    "AWS::Bedrock::Guardrail/WordPolicyConfig.WordsConfig": {
+      "type": "list",
+      "member": "AWS::Bedrock::Guardrail/WordConfig",
+      "minItems": 1
     },
     "AWS::CloudWatch::OTelEnrichment": {
       "type": "structure",

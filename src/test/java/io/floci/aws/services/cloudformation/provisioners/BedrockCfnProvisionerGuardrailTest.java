@@ -61,8 +61,13 @@ class BedrockCfnProvisionerGuardrailTest {
         return resource;
     }
 
+    /** A real engine, so the schema typing the guardrail arm reads through resolves as in a stack. */
     private static ProvisionContext createContext() {
-        return new ProvisionContext(ProvisionContexts.passthroughEngine(), REGION, ACCOUNT, "stack");
+        return ProvisionContexts.standalone(null, null);
+    }
+
+    private static ProvisionContext updateContext(String priorPhysicalId, String priorProperties) {
+        return ProvisionContexts.standalone(priorPhysicalId, ProvisionContexts.json(priorProperties));
     }
 
     private static Guardrail guardrail(String version) {
@@ -166,8 +171,7 @@ class BedrockCfnProvisionerGuardrailTest {
         StackResource resource = resource(GUARDRAIL, "Guard");
         resource.setPhysicalId(ARN);
 
-        provisioner.provision(resource, guardrailProperties(), ProvisionContexts.update(REGION, ACCOUNT, "stack",
-                ARN, PRIOR_GUARDRAIL_PROPERTIES));
+        provisioner.provision(resource, guardrailProperties(), updateContext(ARN, PRIOR_GUARDRAIL_PROPERTIES));
 
         assertEquals("guard", request.getValue().path("name").asString());
         assertFalse(request.getValue().has("tags"), "UpdateGuardrail takes no tags");
@@ -186,8 +190,7 @@ class BedrockCfnProvisionerGuardrailTest {
         StackResource resource = resource(GUARDRAIL, "Guard");
         resource.setPhysicalId(ARN);
 
-        provisioner.provision(resource, properties, ProvisionContexts.update(REGION, ACCOUNT, "stack",
-                ARN, PRIOR_GUARDRAIL_PROPERTIES));
+        provisioner.provision(resource, properties, updateContext(ARN, PRIOR_GUARDRAIL_PROPERTIES));
 
         verify(bedrock).untagResource(ARN, List.of("team"), REGION);
         verify(bedrock, never()).tagResource(anyString(), any(), anyString());
@@ -201,8 +204,7 @@ class BedrockCfnProvisionerGuardrailTest {
         resource.setPhysicalId(stubId);
         resource.getAttributes().put("Arn", "arn:aws:stub:::Guard");
 
-        provisioner.provision(resource, guardrailProperties(), ProvisionContexts.update(REGION, ACCOUNT, "stack",
-                stubId, PRIOR_GUARDRAIL_PROPERTIES));
+        provisioner.provision(resource, guardrailProperties(), updateContext(stubId, PRIOR_GUARDRAIL_PROPERTIES));
 
         verify(bedrock, never()).updateGuardrail(anyString(), any(), anyString());
         assertEquals(ARN, resource.getPhysicalId());
@@ -251,7 +253,7 @@ class BedrockCfnProvisionerGuardrailTest {
         resource.setPhysicalId(ID + "|1");
         ObjectNode properties = mapper.createObjectNode().put("GuardrailIdentifier", ARN).put("Description", "second");
 
-        provisioner.provision(resource, properties, ProvisionContexts.update(REGION, ACCOUNT, "stack", ID + "|1",
+        provisioner.provision(resource, properties, updateContext(ID + "|1",
                 "{\"GuardrailIdentifier\":\"" + ARN + "\",\"Description\":\"first\"}"));
 
         assertEquals(ID + "|2", resource.getPhysicalId());
@@ -265,7 +267,7 @@ class BedrockCfnProvisionerGuardrailTest {
         resource.setPhysicalId(ID + "|1");
         ObjectNode properties = mapper.createObjectNode().put("GuardrailIdentifier", ARN).put("Description", "first");
 
-        provisioner.provision(resource, properties, ProvisionContexts.update(REGION, ACCOUNT, "stack", ID + "|1",
+        provisioner.provision(resource, properties, updateContext(ID + "|1",
                 "{\"GuardrailIdentifier\":\"" + ARN + "\",\"Description\":\"first\"}"));
 
         verify(bedrock, never()).createGuardrailVersion(anyString(), any(), anyString());
@@ -306,6 +308,60 @@ class BedrockCfnProvisionerGuardrailTest {
         AwsException error = assertThrows(AwsException.class, () -> provisioner.delete(GUARDRAIL, ARN, REGION));
 
         assertEquals("ValidationException", error.getErrorCode());
+    }
+
+    @Test
+    void numberAndBooleanTextIsSentTypedAsTheSchemaDeclares() throws Exception {
+        ArgumentCaptor<JsonNode> request = ArgumentCaptor.forClass(JsonNode.class);
+        when(bedrock.createGuardrail(request.capture(), eq(REGION))).thenReturn(guardrail("DRAFT"));
+        ObjectNode properties = guardrailProperties();
+        properties.set("ContextualGroundingPolicyConfig", mapper.readTree("""
+                {"FiltersConfig": [{"Type": "GROUNDING", "Threshold": " 0.75 ", "Enabled": "TRUE"}]}"""));
+        properties.set("ContentPolicyConfig", mapper.readTree("""
+                {"FiltersConfig": [{"Type": "HATE", "InputStrength": "HIGH", "OutputStrength": "LOW",
+                                    "InputEnabled": "false", "OutputEnabled": true}]}"""));
+
+        provisioner.provision(resource(GUARDRAIL, "Guard"), properties, createContext());
+
+        JsonNode grounding = request.getValue().path("contextualGroundingPolicyConfig").path("filtersConfig").get(0);
+        assertTrue(grounding.path("threshold").isNumber(), "Threshold must be sent as a number");
+        assertEquals(0.75, grounding.path("threshold").doubleValue());
+        assertTrue(grounding.path("enabled").isBoolean(), "Enabled must be sent as a boolean");
+        assertTrue(grounding.path("enabled").booleanValue());
+        JsonNode filter = request.getValue().path("contentPolicyConfig").path("filtersConfig").get(0);
+        assertTrue(filter.path("inputEnabled").isBoolean());
+        assertFalse(filter.path("inputEnabled").booleanValue());
+        assertTrue(filter.path("outputEnabled").booleanValue());
+    }
+
+    @Test
+    void textThatIsNotANumberFailsModelValidationBeforeBedrockIsCalled() throws Exception {
+        ObjectNode properties = guardrailProperties();
+        properties.set("ContextualGroundingPolicyConfig", mapper.readTree("""
+                {"FiltersConfig": [{"Type": "GROUNDING", "Threshold": "abc"}]}"""));
+        // A failed conversion lists every converted scalar too, so leave none other in the template.
+        properties.remove("ContentPolicyConfig");
+
+        AwsException error = assertThrows(AwsException.class,
+                () -> provisioner.provision(resource(GUARDRAIL, "Guard"), properties, createContext()));
+
+        assertEquals("Model validation failed (#/ContextualGroundingPolicyConfig/FiltersConfig/0/Threshold: "
+                + "expected type: Number, found: String)", error.getMessage());
+        verify(bedrock, never()).createGuardrail(any(), anyString());
+    }
+
+    @Test
+    void textThatIsNotABooleanFailsModelValidationBeforeBedrockIsCalled() throws Exception {
+        ObjectNode properties = guardrailProperties();
+        properties.set("ContextualGroundingPolicyConfig", mapper.readTree("""
+                {"FiltersConfig": [{"Type": "GROUNDING", "Threshold": 0.5, "Enabled": "yes"}]}"""));
+
+        AwsException error = assertThrows(AwsException.class,
+                () -> provisioner.provision(resource(GUARDRAIL, "Guard"), properties, createContext()));
+
+        assertEquals("Model validation failed (#/ContextualGroundingPolicyConfig/FiltersConfig/0/Enabled: "
+                + "expected type: Boolean, found: String)", error.getMessage());
+        verify(bedrock, never()).createGuardrail(any(), anyString());
     }
 
     @Test
