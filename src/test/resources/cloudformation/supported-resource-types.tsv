@@ -43,6 +43,8 @@ AWS::Batch::ComputeEnvironment	BatchCfnProvisioner
 AWS::Batch::JobDefinition	BatchCfnProvisioner
 AWS::Batch::JobQueue	BatchCfnProvisioner
 AWS::Bedrock::ApplicationInferenceProfile	BedrockCfnProvisioner
+AWS::Bedrock::Guardrail	BedrockCfnProvisioner
+AWS::Bedrock::GuardrailVersion	BedrockCfnProvisioner
 AWS::BedrockAgentCore::Memory	BedrockAgentCoreCfnProvisioner
 AWS::BedrockAgentCore::Runtime	BedrockAgentCoreCfnProvisioner
 AWS::BedrockAgentCore::RuntimeEndpoint	BedrockAgentCoreCfnProvisioner
