@@ -473,7 +473,8 @@ class BedrockProxyIntegrationTest {
                     {"messages":[
                         {"role":"assistant","content":[{"toolUse":{"toolUseId":"call_1","name":"get_image","input":{}}}]},
                         {"role":"user","content":[{"toolResult":{"toolUseId":"call_1","content":%s}}]}
-                    ]}
+                    ],
+                    "toolConfig":{"tools":[{"toolSpec":{"name":"get_image","inputSchema":{"json":{"type":"object"}}}}]}}
                     """.formatted(content))
             .when()
                 .post("/model/" + BEDROCK_PROXY_MAPPED_MODEL_ID + "/" + operation)
@@ -483,6 +484,30 @@ class BedrockProxyIntegrationTest {
                 .body("message", containsString("toolResult"));
             assertNull(received.get());
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"converse", "converse-stream"})
+    void malformedToolConfigurationFailsBeforeCallingProxy(String operation) {
+        nextResponseBody.set("""
+            {"choices":[{"finish_reason":"stop","message":{"content":"unexpected"}}]}
+            """);
+        given()
+            .contentType("application/json")
+            .header("Authorization", AUTH_HEADER)
+            .body("""
+                {"messages":[{"role":"user","content":[{"text":"hi"}]}],
+                 "toolConfig":{"tools":[
+                    {"toolSpec":{"name":"a","inputSchema":{"json":{"type":"object"}}}},
+                    {"toolSpec":{"name":"a","inputSchema":{"json":{"type":"object"}}}}]}}
+                """)
+        .when()
+            .post("/model/" + BEDROCK_PROXY_MAPPED_MODEL_ID + "/" + operation)
+        .then()
+            .statusCode(400)
+            .body("__type", equalTo("ValidationException"))
+            .body("message", equalTo("The tool a is already defined at toolConfig.tools.1."));
+        assertNull(received.get());
     }
 
     @ParameterizedTest
@@ -506,7 +531,8 @@ class BedrockProxyIntegrationTest {
                     {"role":"user","content":[{"toolResult":{"toolUseId":"call_1","content":[
                         {"text":"result"},{"json":{"ok":true}},{"text":"done"}
                     ]}}]}
-                ]}
+                ],
+                "toolConfig":{"tools":[{"toolSpec":{"name":"get_result","inputSchema":{"json":{"type":"object"}}}}]}}
                 """)
         .when()
             .post("/model/" + BEDROCK_PROXY_MAPPED_MODEL_ID + "/" + operation)
@@ -701,7 +727,8 @@ class BedrockProxyIntegrationTest {
                     {"role": "user", "content": [{"text": "weather in Berlin?"}]},
                     {"role": "assistant", "content": [{"toolUse": {"toolUseId": "call_1", "name": "get_weather", "input": {"city": "Berlin"}}}]},
                     {"role": "user", "content": [{"toolResult": {"toolUseId": "call_1", "content": [{"text": "18C sunny"}], "status": "success"}}]}
-                  ]
+                  ],
+                  "toolConfig": {"tools": [{"toolSpec": {"name": "get_weather", "inputSchema": {"json": {"type": "object"}}}}]}
                 }
                 """)
         .when()
@@ -746,7 +773,8 @@ class BedrockProxyIntegrationTest {
                   "messages": [
                     {"role": "user", "content": [{"text": "weather in Berlin?"}]},
                     {"role": "assistant", "content": [{"toolUse": {"toolUseId": "call_1", "name": "get_weather", "input": {"city": "Berlin"}}}]}
-                  ]
+                  ],
+                  "toolConfig": {"tools": [{"toolSpec": {"name": "get_weather", "inputSchema": {"json": {"type": "object"}}}}]}
                 }
                 """)
         .when()

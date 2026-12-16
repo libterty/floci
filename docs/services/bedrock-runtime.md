@@ -25,7 +25,22 @@ The Bedrock control plane (`aws bedrock ...`) is a separate service: foundation 
 
 `modelId` is URL-decoded by JAX-RS and echoed verbatim. Plain model ids (e.g. `anthropic.claude-3-haiku-20240307-v1:0`), inference-profile ids (e.g. `us.anthropic.claude-3-5-sonnet-20241022-v2:0`), and full ARNs containing slashes (e.g. `arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-3-5-sonnet-20241022-v2:0`) are all accepted.
 
-Converse accepts `messages`, `system`, `inferenceConfig`, and `toolConfig` fields. Only `messages` is validated (non-empty array). With the `stub` backend, other fields are accepted and ignored, and tool-use round-tripping is not implemented. With the `proxy` backend, `system`, `toolConfig.tools` and `toolConfig.toolChoice`, and `inferenceConfig` (`maxTokens`, `temperature`, `topP`, `stopSequences`) are translated and forwarded (see below).
+Converse accepts `messages`, `system`, `inferenceConfig`, and `toolConfig` fields. `messages` must be a non-empty array.
+
+On every backend, Converse and ConverseStream refuse a malformed tool configuration or tool history with `400 ValidationException` before the backend runs, with the messages Bedrock returns (ConverseStream answers as a plain HTTP error, before any event):
+
+| Request | Message |
+|---|---|
+| `toolConfig.tools` is empty | `The provided request is not valid` |
+| A `toolSpec.name` longer than 64 characters or outside `[a-zA-Z0-9_-]+` | `1 validation error detected: Value '<name>' at 'toolConfig.tools.<i>.member.toolSpec.name' failed to satisfy constraint: ...`, tools counted from 1 and every violation listed |
+| Two tools with the same name | `The tool <name> is already defined at toolConfig.tools.<i>.`, where `<i>` is the first definition, counted from 1 |
+| `toolChoice.tool.name` names no tool | `The tool <name> at toolConfig.toolChoice.name is not defined in tools.` |
+| `toolUse` or `toolResult` blocks without `toolConfig` | `The toolConfig field must be defined when using toolUse and toolResult content blocks.` |
+| A user turn after an assistant turn with `toolUse` blocks does not answer each of them with a `toolResult` | `Expected toolResult blocks at messages.<m>.content for the following Ids: <missing ids>`, messages counted from 0, followed by `, but found: <ids>` listing that turn's `toolResult` ids that answer no `toolUse` |
+
+A user turn whose `toolResult` blocks answer every `toolUse` is accepted in any order, as are extra `toolResult` ids beside them and `toolChoice.any`. InvokeModel bodies the `cli` backend translates are not checked this way.
+
+With the `stub` backend, other fields are accepted and ignored, and tool-use round-tripping is not implemented. With the `proxy` backend, `system`, `toolConfig.tools` and `toolConfig.toolChoice`, and `inferenceConfig` (`maxTokens`, `temperature`, `topP`, `stopSequences`) are translated and forwarded (see below).
 
 With the `stub` and `proxy` backends, InvokeModel bodies are passed through as opaque bytes and not parsed. The `cli` backend parses them, see below.
 

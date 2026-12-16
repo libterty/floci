@@ -61,7 +61,7 @@ class BedrockRuntimeIntegrationTest {
                   ],
                   "system": [{"text": "You are a helpful assistant."}],
                   "inferenceConfig": {"maxTokens": 100, "temperature": 0.7},
-                  "toolConfig": {"tools": []}
+                  "toolConfig": {"tools": [{"toolSpec": {"name": "lookup", "inputSchema": {"json": {"type": "object"}}}}]}
                 }
                 """)
         .when()
