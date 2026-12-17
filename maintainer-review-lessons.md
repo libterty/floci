@@ -35,6 +35,7 @@
 | C3 | 同一段邏輯只放一處：OS／路徑判斷、Base64 檢查、`tool_calls` 組裝、錯誤訊息文字、`messages`／`tools` 驗證；優先搬到既有 class（例如 proxy 的 `BedrockOpenAiTranslator`）共用 | https://github.com/floci-io/floci/pull/10593#discussion_r4866777932 、 https://github.com/floci-io/floci/pull/10763#pullrequestreview-6301845764 、 https://github.com/floci-io/floci/pull/10763#discussion_r4888289362 、 https://github.com/floci-io/floci/pull/10948#discussion_r4902704660 、 https://github.com/floci-io/floci/pull/8772#pullrequestreview-5946081120 | maintainer、Qodo | 接受 |
 | C4 | 解析 JSON request body 要用 `FAIL_ON_TRAILING_TOKENS`（照 `AwsJsonController`），物件後面接垃圾要回 400 | https://github.com/floci-io/floci/pull/10763#discussion_r4888312531 、 https://github.com/floci-io/floci/pull/10763#discussion_r4888289380 | Copilot、Qodo | 接受 |
 | C5 | 文件與任何內容都不能有 em dash，改用冒號、逗號或句號 | https://github.com/floci-io/floci/pull/10763#discussion_r4889423319 | Greptile | 接受 |
+| C6 | 刪掉某個 matcher 或 helper 的最後一個使用處時，一起刪掉它的 import。checkstyle 不檢查沒用到的 import，所以要自己用 `grep` 確認 | https://github.com/floci-io/floci/pull/11390 | maintainer | follow-up（#11409） |
 
 ## 三、行為正確性與 AWS 相容
 
