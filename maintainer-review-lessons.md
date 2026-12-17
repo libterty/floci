@@ -24,6 +24,7 @@
 | T8 | 每一種拒絕或 rollback 順序都要有測試（例如前一次更新已 commit、下一次被拒時，rollback 不能回到更早的狀態） | https://github.com/floci-io/floci/pull/7718#pullrequestreview-5976784003 | maintainer | 接受 |
 | T9 | 每個被接受的 bot bug 修正都附一個回歸測試，並在回覆裡寫出測試名稱 | https://github.com/floci-io/floci/pull/10593#discussion_r4866777951 、 https://github.com/floci-io/floci/pull/10948#discussion_r4902704679 | Qodo（作者回覆的慣例） | 接受 |
 | T10 | 改動影響多個 operation 時，新測試要同時鎖住「改了的」和「沒改的」（例如 InvokeModelWithResponseStream 改送 `modelTimeoutException`，ConverseStream 仍是 `modelStreamErrorException`） | https://github.com/floci-io/floci/pull/10948#pullrequestreview-6320046671 | maintainer | 接受 |
+| T11 | 比較「操作前後狀態沒變」時，要在操作前先把值存起來。記憶體 storage 的 `get` 回傳的是存著的同一個物件，拿 `created` 跟操作後讀回來的物件比較，等於自己跟自己比 | https://github.com/floci-io/floci/pull/11403#discussion_r4964311928 | Greptile | 接受 |
 
 ## 二、程式風格（AGENTS.md 會被引用）
 
@@ -46,6 +47,8 @@
 | P5 | 取消與 deadline 檢查要在每一條路徑都跑，包括「一開始就拿到 slot」的情況 | https://github.com/floci-io/floci/pull/10593#discussion_r4866804858 、 https://github.com/floci-io/floci/pull/10593#discussion_r4866788450 | Copilot、Greptile | 接受 |
 | P6 | Floci 的設計前提（developer 自己的 command 是可信的、本機使用）可以拿來拒絕 bot 的資源耗盡或資訊外洩建議，但要在 thread 寫清楚理由 | https://github.com/floci-io/floci/pull/10593#discussion_r4866777995 、 https://github.com/floci-io/floci/pull/10593#discussion_r4866778059 | Qodo | 拒絕附理由（bot 標成 dismissed，maintainer 未反對） |
 | P7 | 其他 backend 也沒做的跨服務功能（例如 guardrail 套用）不用在單一 PR 補，回覆說明會是跨服務的獨立改動 | https://github.com/floci-io/floci/pull/10763#discussion_r4888289368 | Qodo | 拒絕附理由 |
+| P8 | bot 宣稱的錯誤路徑要先實測再決定修不修：Qodo 說巢狀 regex 會 `StackOverflowError` 變 500，實測 Java 25 的 `Pattern.compile` 會轉成 `PatternSyntaxException`，回覆附實測數據即可 | https://github.com/floci-io/floci/pull/11403#discussion_r4964331531 | Qodo | 拒絕附理由 |
+| P9 | 「至少要有一個 X」這類存在檢查，要跟實際存進去的邏輯一致（只存 JSON 物件，就只把物件算成存在），否則型別錯的值能通過檢查卻被存成空 | https://github.com/floci-io/floci/pull/11403#discussion_r4964331488 | Qodo | 接受 |
 
 ## 四、CloudFormation provisioner
 
