@@ -13,9 +13,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -103,20 +101,27 @@ class BedrockGuardrailModelServiceTest {
     }
 
     @Test
-    void createRefusesAnUnknownPiiTypeListingEveryValue() {
-        // E2: AWS lists the values in an order of its own, so only the set is pinned.
+    void createRefusesAnUnknownPiiTypeListingEveryValueInAwsOrder() {
+        // E2: AWS lists the values in an order of its own, which is not the model's.
         ObjectNode request = bare("pii-type");
         request.putObject("sensitiveInformationPolicyConfig").putArray("piiEntitiesConfig").addObject()
                 .put("type", "FOO").put("action", "BLOCK");
 
-        String message = createRefused(request).getMessage();
-        String prefix = "1 validation error detected: Value at "
+        assertCreateRefused(request, "1 validation error detected: Value at "
                 + "'sensitiveInformationPolicyConfig.piiEntitiesConfig.1.member.type' failed to satisfy constraint: "
-                + "Member must satisfy enum value set: [";
-        assertTrue(message.startsWith(prefix) && message.endsWith("]"), message);
-        List<String> listed = Arrays.asList(message.substring(prefix.length(), message.length() - 1).split(", "));
-        assertEquals(listed.size(), new HashSet<>(listed).size(), "no value is listed twice");
-        assertEquals(new HashSet<>(AWS_PII_TYPES), new HashSet<>(listed));
+                + "Member must satisfy enum value set: " + AWS_PII_TYPES);
+    }
+
+    @Test
+    void createRefusesAnUnknownFilterStrengthListingEveryValueInAwsOrder() {
+        // aws-emulator-evaluation-suite create-guardrail-prompt-attack-input-strength-outside-enum-rejected.
+        ObjectNode request = bare("filter-strength");
+        filters(request).addObject().put("type", "PROMPT_ATTACK").put("inputStrength", "EXTREME")
+                .put("outputStrength", "NONE");
+
+        assertCreateRefused(request, "1 validation error detected: Value at "
+                + "'contentPolicyConfig.filtersConfig.1.member.inputStrength' failed to satisfy constraint: "
+                + "Member must satisfy enum value set: [HIGH, LOW, MEDIUM, NONE]");
     }
 
     @Test

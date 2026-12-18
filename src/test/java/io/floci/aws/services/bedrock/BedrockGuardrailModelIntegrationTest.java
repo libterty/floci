@@ -33,7 +33,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code CreateGuardrail} and {@code UpdateGuardrail} checked against the AWS model's constraints and the places AWS
  * departs from it, through the AWS SDK. Every message here is the one AWS answered in ap-northeast-1 on 2026-12-17
  * (probes E1, E13, E14, E16, U2, H1 to H4), and the regex quota is the one the aws-emulator-evaluation-suite check
- * {@code guardrail-regexes-over-max-count-rejected} pins (REGEX31). The custom word quota (E15) is pinned in
+ * {@code guardrail-regexes-over-max-count-rejected} pins (REGEX31), and the filter strengths are listed in the order
+ * {@code create-guardrail-prompt-attack-input-strength-outside-enum-rejected} pins (STRENGTH). The custom word quota (E15) is pinned in
  * {@code BedrockGuardrailPolicyIntegrationTest}.
  */
 @QuarkusTest
@@ -76,7 +77,7 @@ class BedrockGuardrailModelIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"E1", "E13", "E14", "E16", "H1", "H2", "H4", "REGEX31"})
+    @ValueSource(strings = {"E1", "E13", "E14", "E16", "H1", "H2", "H4", "REGEX31", "STRENGTH"})
     void createAnswersWhatAwsAnswers(String probe) {
         Consumer<CreateGuardrailRequest.Builder> shape = switch (probe) {
             case "E1" -> r -> r.topicPolicyConfig(t -> t.topicsConfig(topic("Investments").toBuilder()
@@ -106,6 +107,8 @@ class BedrockGuardrailModelIntegrationTest {
                 }
                 r.sensitiveInformationPolicyConfig(c -> c.regexesConfig(regexes));
             };
+            case "STRENGTH" -> r -> r.contentPolicyConfig(c -> c.filtersConfig(f -> f.type("PROMPT_ATTACK")
+                    .inputStrength("EXTREME").outputStrength(GuardrailFilterStrength.NONE)));
             default -> throw new IllegalArgumentException(probe);
         };
         String message = switch (probe) {
@@ -127,6 +130,9 @@ class BedrockGuardrailModelIntegrationTest {
                     + "Member must have length less than or equal to 6";
             case "H4" -> "Number of examples in topic policy exceeds quota limit.";
             case "REGEX31" -> "Number of regexes in sensitive information policy exceeds quota limit.";
+            case "STRENGTH" -> "1 validation error detected: Value at "
+                    + "'contentPolicyConfig.filtersConfig.1.member.inputStrength' failed to satisfy constraint: "
+                    + "Member must satisfy enum value set: [HIGH, LOW, MEDIUM, NONE]";
             default -> throw new IllegalArgumentException(probe);
         };
         try (BedrockClient client = client()) {

@@ -6,10 +6,12 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -38,6 +40,17 @@ class GuardrailModelDeparturesTest {
         assertEquals(5, SHAPES.path("GuardrailTopicExamples").path("max").asInt());
         assertEquals(100, SHAPES.path("GuardrailWordConfigTextString").path("max").asInt());
         assertEquals(30, SHAPES.path("GuardrailRegexesConfig").path("max").asInt());
+    }
+
+    @Test
+    void theModelStillListsTheMeasuredEnumsInAnotherOrderThanAws() {
+        // The model's values are the ones AWS listed, only ordered differently: a new or dropped value fails here.
+        List<String> awsStrengths = List.of("HIGH", "LOW", "MEDIUM", "NONE");
+        assertNotEquals(awsStrengths, enumValues("GuardrailFilterStrength"));
+        assertEquals(new HashSet<>(awsStrengths), new HashSet<>(enumValues("GuardrailFilterStrength")));
+        List<String> modelPiiTypes = enumValues("GuardrailPiiEntityType");
+        assertEquals("ADDRESS", modelPiiTypes.getFirst(), "E2 listed US_INDIVIDUAL_TAX_IDENTIFICATION_NUMBER first");
+        assertEquals(31, new HashSet<>(modelPiiTypes).size());
     }
 
     @Test
