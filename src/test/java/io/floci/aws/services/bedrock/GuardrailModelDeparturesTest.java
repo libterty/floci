@@ -37,12 +37,7 @@ class GuardrailModelDeparturesTest {
         assertEquals(30, SHAPES.path("GuardrailTopicsConfig").path("max").asInt());
         assertEquals(5, SHAPES.path("GuardrailTopicExamples").path("max").asInt());
         assertEquals(100, SHAPES.path("GuardrailWordConfigTextString").path("max").asInt());
-    }
-
-    @Test
-    void theModelStillAllowsTheElevenRegexesAwsAccepted() {
-        // H3 measured eleven; the model's own maximum needs no departure while it is at least that.
-        assertTrue(SHAPES.path("GuardrailRegexesConfig").path("max").asInt() >= 11);
+        assertEquals(30, SHAPES.path("GuardrailRegexesConfig").path("max").asInt());
     }
 
     @Test

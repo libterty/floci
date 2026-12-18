@@ -138,9 +138,10 @@ list sizes, patterns and enums, for the body and for the `guardrailIdentifier` t
 path binds. Every violation is reported together in one `ValidationException` (HTTP 400),
 worded as AWS words them, without the member's value, for example
 `1 validation error detected: Value at 'topicPolicyConfig.topicsConfig.1.member.inputAction' failed to satisfy constraint: Member must satisfy enum value set: [BLOCK, NONE]`.
-An empty list is quoted (`Value '[]' at ...`), and a list of structures over its size
-quotes each structure with its sensitive members as `*** REDACTED ***`. A member of the
-wrong JSON type is answered with `SerializationException`.
+Two lists of structures are quoted, as AWS was measured quoting them: an empty
+`wordsConfig` (`Value '[]' at ...`), and `filtersConfig` over its size, each filter written
+with its sensitive members as `*** REDACTED ***`. Every other list of structures is answered
+as `Value at ...`. A member of the wrong JSON type is answered with `SerializationException`.
 
 AWS departs from the model in a few places, measured in `ap-northeast-1` on 2026-12-17 and
 2026-12-18, and Floci answers as AWS did:
@@ -148,13 +149,13 @@ AWS departs from the model in a few places, measured in `ap-northeast-1` on 2026
 - more than 30 topics: `Number of topics in topic policy exceeds quota limit.`
 - more than 5 examples on one topic: `Number of examples in topic policy exceeds quota limit.`
 - a custom word over 100 characters: `The custom word length in this Word policy exceeds quota limit.`
+- more than 30 regexes: `Number of regexes in sensitive information policy exceeds quota limit.`
 - a topic `type` of `ALLOW` is accepted; AWS lists the topic types as `[ALLOW, DENY]`, while
   the model lists `DENY` only
 - a content filter's `type`, `inputStrength` and `outputStrength` are redacted when a list
   of filters is quoted, though the model does not mark them sensitive
 
-These quota checks run after the model's constraints. Eleven regexes were accepted, within
-the model's maximum of 30; no larger count was measured. AWS answers a `null` element in a
+These quota checks run after the model's constraints. AWS answers a `null` element in a
 list of structures with a 500 `InternalServerException`; Floci reports it as a model
 violation instead.
 

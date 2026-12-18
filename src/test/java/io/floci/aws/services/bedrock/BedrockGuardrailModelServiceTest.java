@@ -268,13 +268,29 @@ class BedrockGuardrailModelServiceTest {
     @Test
     void createAcceptsElevenRegexes() {
         // H3: the only count over ten AWS was sent; botocore 1.44.22 allows thirty.
-        ObjectNode request = bare("eleven-regexes");
+        assertDoesNotThrow(() -> service.createGuardrail(withRegexes("eleven-regexes", 11), REGION));
+    }
+
+    @Test
+    void createRefusesMoreRegexesThanTheQuota() {
+        // aws-emulator-evaluation-suite guardrail-regexes-over-max-count-rejected: 31, 50 and 100 measured.
+        assertCreateRefused(withRegexes("many-regexes", 31),
+                "Number of regexes in sensitive information policy exceeds quota limit.");
+    }
+
+    @Test
+    void createAcceptsRegexesAtTheQuota() {
+        // The same check: thirty accepted and stored.
+        assertDoesNotThrow(() -> service.createGuardrail(withRegexes("regexes-at-quota", 30), REGION));
+    }
+
+    private ObjectNode withRegexes(String name, int count) {
+        ObjectNode request = bare(name);
         ArrayNode regexes = request.putObject("sensitiveInformationPolicyConfig").putArray("regexesConfig");
-        for (int i = 0; i < 11; i++) {
+        for (int i = 0; i < count; i++) {
             regexes.addObject().put("name", "r" + i).put("pattern", "ORD-" + i).put("action", "ANONYMIZE");
         }
-
-        assertDoesNotThrow(() -> service.createGuardrail(request, REGION));
+        return request;
     }
 
     @Test

@@ -13,17 +13,16 @@ import tools.jackson.databind.node.ObjectNode;
  *
  * <ul>
  *   <li>More topics than {@code GuardrailTopicsConfig}'s maximum (31, probe H1), more examples on one topic than
- *   {@code GuardrailTopicExamples}'s (6, H4) and a custom word longer than {@code GuardrailWordConfigTextString}'s
- *   (101 characters, E15) are answered with AWS's own quota messages, not the model's length violation. The check
- *   leaves those maximums out and {@link #checkQuotas} answers them, after the model's violations.</li>
+ *   {@code GuardrailTopicExamples}'s (6, H4), a custom word longer than {@code GuardrailWordConfigTextString}'s
+ *   (101 characters, E15) and more regexes than {@code GuardrailRegexesConfig}'s (31, 50 and 100, measured by the
+ *   aws-emulator-evaluation-suite check {@code guardrail-regexes-over-max-count-rejected}, which also has 30 accepted)
+ *   are answered with AWS's own quota messages, not the model's length violation. The check leaves those maximums out
+ *   and {@link #checkQuotas} answers them, after the model's violations.</li>
  *   <li>A topic of type {@code ALLOW} is accepted: AWS lists the topic types as {@code [ALLOW, DENY]} (E13), botocore
  *   as {@code DENY} alone.</li>
  *   <li>A list of content filters over its size quotes each filter's {@code type}, {@code inputStrength} and
  *   {@code outputStrength} as {@code *** REDACTED ***} (H2), though the model does not mark their shapes sensitive.</li>
  * </ul>
- *
- * <p>Eleven regexes were accepted (H3) and botocore 1.44.22 allows thirty, so the regex count needs no departure;
- * no count above eleven was measured.
  */
 final class GuardrailModelDepartures {
 
@@ -32,19 +31,22 @@ final class GuardrailModelDepartures {
     private static final String TOPICS = "GuardrailTopicsConfig";
     private static final String EXAMPLES = "GuardrailTopicExamples";
     private static final String WORD_TEXT = "GuardrailWordConfigTextString";
+    private static final String REGEXES = "GuardrailRegexesConfig";
     private static final String TOPIC_TYPE = "GuardrailTopicType";
     private static final String ALLOW = "ALLOW";
 
     private static final String TOO_MANY_TOPICS = "Number of topics in topic policy exceeds quota limit.";
     private static final String TOO_MANY_EXAMPLES = "Number of examples in topic policy exceeds quota limit.";
     private static final String WORD_TOO_LONG = "The custom word length in this Word policy exceeds quota limit.";
+    private static final String TOO_MANY_REGEXES =
+            "Number of regexes in sensitive information policy exceeds quota limit.";
 
     private GuardrailModelDepartures() {
     }
 
     /** {@code shapes}, the generated ones, adjusted to what AWS was measured to answer. */
     static void apply(ObjectNode shapes) {
-        for (String quota : new String[] {TOPICS, EXAMPLES, WORD_TEXT}) {
+        for (String quota : new String[] {TOPICS, EXAMPLES, WORD_TEXT, REGEXES}) {
             ((ObjectNode) shapes.get(quota)).remove("max");
         }
         ArrayNode topicTypes = (ArrayNode) shapes.get(TOPIC_TYPE).get("enum");
@@ -62,7 +64,7 @@ final class GuardrailModelDepartures {
 
     /**
      * Refuses {@code request} when it goes over a quota AWS answers with its own message, the generated maximums read
-     * from {@code generated}. The policies come in the model's order, so topics before words.
+     * from {@code generated}. The policies come in the model's order: topics, words, then regexes.
      */
     static void checkQuotas(JsonNode generated, JsonNode request) {
         JsonNode topics = request.path("topicPolicyConfig").path("topicsConfig");
@@ -79,6 +81,9 @@ final class GuardrailModelDepartures {
             if (text != null && text.codePointCount(0, text.length()) > max(generated, WORD_TEXT)) {
                 throw invalid(WORD_TOO_LONG);
             }
+        }
+        if (request.path("sensitiveInformationPolicyConfig").path("regexesConfig").size() > max(generated, REGEXES)) {
+            throw invalid(TOO_MANY_REGEXES);
         }
     }
 

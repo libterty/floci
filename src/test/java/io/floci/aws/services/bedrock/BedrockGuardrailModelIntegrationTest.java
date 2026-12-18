@@ -32,7 +32,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * {@code CreateGuardrail} and {@code UpdateGuardrail} checked against the AWS model's constraints and the places AWS
  * departs from it, through the AWS SDK. Every message here is the one AWS answered in ap-northeast-1 on 2026-12-17
- * (probes E1, E13, E14, E16, U2, H1 to H4). The custom word quota (E15) is pinned in
+ * (probes E1, E13, E14, E16, U2, H1 to H4), and the regex quota is the one the aws-emulator-evaluation-suite check
+ * {@code guardrail-regexes-over-max-count-rejected} pins (REGEX31). The custom word quota (E15) is pinned in
  * {@code BedrockGuardrailPolicyIntegrationTest}.
  */
 @QuarkusTest
@@ -75,7 +76,7 @@ class BedrockGuardrailModelIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"E1", "E13", "E14", "E16", "H1", "H2", "H4"})
+    @ValueSource(strings = {"E1", "E13", "E14", "E16", "H1", "H2", "H4", "REGEX31"})
     void createAnswersWhatAwsAnswers(String probe) {
         Consumer<CreateGuardrailRequest.Builder> shape = switch (probe) {
             case "E1" -> r -> r.topicPolicyConfig(t -> t.topicsConfig(topic("Investments").toBuilder()
@@ -97,6 +98,14 @@ class BedrockGuardrailModelIntegrationTest {
             case "H4" -> r -> r.topicPolicyConfig(t -> t.topicsConfig(topic("Investments").toBuilder()
                     .examples("example 0", "example 1", "example 2", "example 3", "example 4", "example 5")
                     .build()));
+            case "REGEX31" -> r -> {
+                List<GuardrailRegexConfig> regexes = new ArrayList<>();
+                for (int i = 0; i < 31; i++) {
+                    regexes.add(GuardrailRegexConfig.builder().name("r" + i).pattern("ORD-" + i)
+                            .action(GuardrailSensitiveInformationAction.ANONYMIZE).build());
+                }
+                r.sensitiveInformationPolicyConfig(c -> c.regexesConfig(regexes));
+            };
             default -> throw new IllegalArgumentException(probe);
         };
         String message = switch (probe) {
@@ -116,7 +125,9 @@ class BedrockGuardrailModelIntegrationTest {
             case "H2" -> "1 validation error detected: Value '" + Collections.nCopies(7, QUOTED_FILTER)
                     + "' at 'contentPolicyConfig.filtersConfig' failed to satisfy constraint: "
                     + "Member must have length less than or equal to 6";
-            default -> "Number of examples in topic policy exceeds quota limit.";
+            case "H4" -> "Number of examples in topic policy exceeds quota limit.";
+            case "REGEX31" -> "Number of regexes in sensitive information policy exceeds quota limit.";
+            default -> throw new IllegalArgumentException(probe);
         };
         try (BedrockClient client = client()) {
             CreateGuardrailRequest.Builder request = base();
