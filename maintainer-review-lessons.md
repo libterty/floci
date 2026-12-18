@@ -108,6 +108,7 @@
 | S12 | 會回 400 的查詢與驗證要放在串流開始之前，確保錯誤比任何 bytes 先送出 | https://github.com/floci-io/floci/pull/11156 | maintainer（核准時肯定） | 接受 |
 | S13 | 新欄位只在適用時出現（例如只有 application profile ARN 才帶 `profileModelIds`），現有的 command 完全不受影響 | https://github.com/floci-io/floci/pull/11149 | maintainer（核准時肯定） | 接受 |
 | S14 | 一個功能在不同 backend 盡量一致：cli 加了 header，stub 也該從它的假資料帶同樣的 header | https://github.com/floci-io/floci/pull/11342 | maintainer | follow-up（#11390） |
+| S15 | 同一個 service 的錯誤格式不一定處處一致（Bedrock 有的 list 超過上限會寫出整個 list，有的不會），所以「寫不寫值」要照每個 shape 或 list 個別決定，不要整個 check 一起決定。判斷前先查 AWS 的 evaluation suite（https://github.com/aws/aws-emulator-evaluation-suite ，`behavioral/<service>/` 底下有 AWS 實際回應的紀錄），可以當成量測之外的證據 | https://github.com/floci-io/floci/pull/11462 | maintainer | follow-up |
 
 ## 八、文件
 
