@@ -25,6 +25,7 @@
 | T9 | 每個被接受的 bot bug 修正都附一個回歸測試，並在回覆裡寫出測試名稱 | https://github.com/floci-io/floci/pull/10593#discussion_r4866777951 、 https://github.com/floci-io/floci/pull/10948#discussion_r4902704679 | Qodo（作者回覆的慣例） | 接受 |
 | T10 | 改動影響多個 operation 時，新測試要同時鎖住「改了的」和「沒改的」（例如 InvokeModelWithResponseStream 改送 `modelTimeoutException`，ConverseStream 仍是 `modelStreamErrorException`） | https://github.com/floci-io/floci/pull/10948#pullrequestreview-6320046671 | maintainer | 接受 |
 | T11 | 比較「操作前後狀態沒變」時，要在操作前先把值存起來。記憶體 storage 的 `get` 回傳的是存著的同一個物件，拿 `created` 跟操作後讀回來的物件比較，等於自己跟自己比 | https://github.com/floci-io/floci/pull/11403#discussion_r4964311928 | Greptile | 接受 |
+| T12 | 測試的 mock 只在背景 thread 啟動前 stub 一次；之後要改回傳值就用 `AtomicReference` 之類讓 answer 去讀，不要在別的 thread 還在呼叫同一個 mock 時重新 `when(...)`。Mockito 的 `addAnswer` 會讀兩次共用的 `invocationForStubbing`，answer 可能被掛到別的 thread 的呼叫上，不會丟例外。修 flake 時，連「同樣的 race 會讓測試因為錯的原因通過」的相鄰測試也一起修，maintainer 會肯定 | https://github.com/floci-io/floci/pull/11478 | maintainer（核准時肯定） | 接受 |
 
 ## 二、程式風格（AGENTS.md 會被引用）
 
@@ -109,6 +110,7 @@
 | S13 | 新欄位只在適用時出現（例如只有 application profile ARN 才帶 `profileModelIds`），現有的 command 完全不受影響 | https://github.com/floci-io/floci/pull/11149 | maintainer（核准時肯定） | 接受 |
 | S14 | 一個功能在不同 backend 盡量一致：cli 加了 header，stub 也該從它的假資料帶同樣的 header | https://github.com/floci-io/floci/pull/11342 | maintainer | follow-up（#11390） |
 | S15 | 同一個 service 的錯誤格式不一定處處一致（Bedrock 有的 list 超過上限會寫出整個 list，有的不會），所以「寫不寫值」要照每個 shape 或 list 個別決定，不要整個 check 一起決定。判斷前先查 AWS 的 evaluation suite（https://github.com/aws/aws-emulator-evaluation-suite ，`behavioral/<service>/` 底下有 AWS 實際回應的紀錄），可以當成量測之外的證據 | https://github.com/floci-io/floci/pull/11462 | maintainer | follow-up |
+| S16 | 共用 helper 加新選項時，預設值要讓既有使用者完全不變（`StructureText.quotes` 預設 true，EventBridge V2 不受影響），並用一個簡單的 lambda 測試鎖住這個預設；選項要以 list 自己的 shape 名稱為 key，不用 element 的，兩個同樣結構的 list 才能分開決定 | https://github.com/floci-io/floci/pull/11473 | maintainer（核准時肯定） | 接受 |
 
 ## 八、文件
 
