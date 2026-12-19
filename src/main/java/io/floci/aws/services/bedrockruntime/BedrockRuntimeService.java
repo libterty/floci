@@ -28,17 +28,25 @@ public class BedrockRuntimeService {
     private final StubBackend stubBackend;
     private final ProxyBackend proxyBackend;
     private final CliBackend cliBackend;
+    private final ApplyGuardrailService guardrails;
+    private final ObjectMapper objectMapper;
 
     @Inject
     public BedrockRuntimeService(EmulatorConfig config, StubBackend stubBackend, ProxyBackend proxyBackend,
-            CliBackend cliBackend) {
+            CliBackend cliBackend, ApplyGuardrailService guardrails, ObjectMapper objectMapper) {
         this.config = config;
         this.stubBackend = stubBackend;
         this.proxyBackend = proxyBackend;
         this.cliBackend = cliBackend;
+        this.guardrails = guardrails;
+        this.objectMapper = objectMapper;
     }
 
-    public ObjectNode buildConverseResponse(String modelId, ObjectNode bedrockRequest) {
+    public ObjectNode buildConverseResponse(String modelId, ObjectNode bedrockRequest, String region) {
+        if (ConverseGuardrail.requested(bedrockRequest)) {
+            return new ConverseGuardrail(guardrails, region, objectMapper, bedrockRequest)
+                    .converse(bedrockRequest, request -> backend().converse(modelId, request));
+        }
         return backend().converse(modelId, bedrockRequest);
     }
 
@@ -46,7 +54,12 @@ public class BedrockRuntimeService {
         return backend().invokeModel(modelId, body);
     }
 
-    public Consumer<OutputStream> buildConverseStreamResponse(String modelId, ObjectNode bedrockRequest) {
+    public Consumer<OutputStream> buildConverseStreamResponse(String modelId, ObjectNode bedrockRequest,
+            String region) {
+        if (ConverseGuardrail.requested(bedrockRequest)) {
+            return new ConverseGuardrail(guardrails, region, objectMapper, bedrockRequest)
+                    .converseStream(bedrockRequest, request -> backend().converseStream(modelId, request));
+        }
         return backend().converseStream(modelId, bedrockRequest);
     }
 

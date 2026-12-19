@@ -69,6 +69,28 @@ Denied topics, content filters, managed word lists, PII entities, contextual gro
 | `FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_REQUEST_TIMEOUT_SECONDS` | `300` | How long one request may run, including any wait for a free slot, before Floci stops the command and returns `ModelTimeoutException`. Must be positive. |
 | `FLOCI_SERVICES_BEDROCK_RUNTIME_CLI_MAX_CONCURRENCY` | `4` | How many commands may run at once. Further requests wait in arrival order. Must be positive. |
 
+## Guardrails on Converse and ConverseStream
+
+A Converse or ConverseStream request whose `guardrailConfig` names a guardrail is checked against it, before and after the model runs, with any backend:
+
+- A guardrail or version that does not exist is refused with `400 ValidationException`, `The guardrail identifier or version provided in the request does not exist.`, before the model runs.
+- The input is checked first. Once a message holds a `guardContent` block, only those blocks are checked; otherwise the text of every message is. Tool results are not checked. The system prompt is checked only through its own `guardContent` blocks.
+- When the guardrail blocks the input, the model is not called. The answer is the guardrail's `blockedInputMessaging`, `stopReason` is `guardrail_intervened`, and the usage is zero.
+- When it masks the input, the model reads the masked text.
+- The model's text is checked next. When the guardrail intervenes, it is replaced by the guardrail's output (`blockedOutputsMessaging`, or the masked text) and `stopReason` is `guardrail_intervened`.
+- With `trace` `enabled` or `enabled_full`, `trace.guardrail` holds `inputAssessment` and `outputAssessments` keyed by guardrail id.
+- ConverseStream holds the backend's events until the answer is checked. The trace is on the `metadata` event. A stream that fails sends only its exception.
+
+Recorded against AWS: a blocked input never reaches the model, `stopReason` `guardrail_intervened` on both operations, `inputAssessment` in the trace, and the refusal of a missing or deleted guardrail. Not recorded, so Floci's own choices:
+
+- A `guardrailConfig` without `guardrailVersion` is refused like a missing version; a misshapen identifier or version is refused as ApplyGuardrail refuses it.
+- The usage of an answer whose output was replaced is the model's; `latencyMs` of a blocked input is 0.
+- `modelOutput` and `actionReason` in the trace.
+- `async` `streamProcessingMode` is answered like `sync`, and a replaced stream answer is one text block at index 0.
+- The input's `guardContent` blocks qualified `grounding_source` or `query` go with the output check. A guardrail with contextual grounding filters and no `grounding_source` block is refused before the model runs, with ApplyGuardrail's message. Contextual grounding is not scored, see [ApplyGuardrail](#applyguardrail).
+
+InvokeModel and the account's enforced guardrails do not apply a guardrail yet.
+
 ## Proxy Backend
 
 Model resolution order for an incoming `modelId`: explicit `model-mapping` entry, then (if `passthrough=true`) the raw `modelId` as-is, then `default-model`, else a `400 ValidationException`.
@@ -483,5 +505,5 @@ print(resp["output"]["message"]["content"][0]["text"])
 - `InvokeModelWithResponseStream` against the `stub` and `proxy` backends (returns 501 `UnsupportedOperationException`).
 - `ConverseStream` tool calls are still accumulated across chunks and emitted as a single complete `contentBlockDelta` once the stream ends, rather than as incremental argument fragments — SDKs consume both the same way, since they concatenate `delta.toolUse.input` across events for a given `contentBlockIndex` before parsing it as JSON.
 - Model customization on the Bedrock control plane (see [Bedrock](bedrock.md) for what the control plane covers).
-- Applying a guardrail to a request: `guardrailConfig` and the guardrail headers are not evaluated. Guardrails themselves are managed through [Bedrock](bedrock.md).
+- Applying a guardrail to InvokeModel: its guardrail headers are not evaluated. Converse and ConverseStream apply one, see [Guardrails on Converse and ConverseStream](#guardrails-on-converse-and-conversestream). Guardrails themselves are managed through [Bedrock](bedrock.md).
 - Bedrock Agents, Knowledge Bases, provisioned throughput.

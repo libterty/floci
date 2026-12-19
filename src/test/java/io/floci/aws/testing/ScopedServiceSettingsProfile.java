@@ -76,7 +76,8 @@ import java.util.Map;
  * {@code FixedOutboundFederationIssuerIntegrationTest} enables, and that class reaches only IAM, STS
  * and the unauthenticated discovery routes, so the ECS, Docker, CORS, partition and EC2 settings
  * above never answer one of its requests differently. Only {@code BedrockRuntimeCliIntegrationTest}
- * calls bedrock-runtime, so the cli backend reaches no other class; its requests are signed for
+ * and {@code ConverseGuardrailIntegrationTest} call bedrock-runtime, so the cli backend reaches no other
+ * class; their requests are signed for
  * {@code us-east-1}, carry no {@code Origin} header and reach no ECS, EC2 or IAM route, so none of the
  * other settings answers them differently.
  *

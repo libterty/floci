@@ -7,6 +7,7 @@ import io.floci.aws.testing.RestAssuredJsonUtils;
 import io.quarkus.test.common.http.TestHTTPResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
+import io.restassured.path.json.JsonPath;
 import io.restassured.response.ValidatableResponse;
 import io.restassured.specification.RequestSpecification;
 import org.junit.jupiter.api.BeforeAll;
@@ -307,7 +308,7 @@ class IamAuthorizedActionEnforcementIntegrationTest {
     void aGuardrailIsCheckedAsItsArnFollowedByANumericVersionOrAloneForItsDraft() {
         // The Bedrock user guide's examples check a guardrail's numeric version 1 as its ARN followed by ":1" and its
         // DRAFT version as its ARN alone, on InvokeModel's headers and Converse's guardrailConfig alike.
-        String guardrail = "arn:aws:bedrock:us-east-1:%s:guardrail/gr1".formatted(ACCOUNT_ID);
+        String guardrail = guardrailWithVersionOne().arn();
         String draftOnly = guardedBy("StringEquals", guardrail);
         invokeModel(draftOnly, guardrail, "DRAFT").statusCode(200);
         invokeModel(draftOnly, guardrail, "1")
@@ -326,7 +327,7 @@ class IamAuthorizedActionEnforcementIntegrationTest {
         converse(versionOne, "converse-stream", guardrailConfig(guardrail, "1")).statusCode(200);
 
         String anyNumeric = guardedBy("ArnLike", guardrail + ":*");
-        converse(anyNumeric, "converse", guardrailConfig(guardrail, "7")).statusCode(200);
+        converse(anyNumeric, "converse", guardrailConfig(guardrail, "1")).statusCode(200);
         converse(anyNumeric, "converse", guardrailConfig(guardrail, "DRAFT")).statusCode(403);
     }
 
@@ -334,16 +335,18 @@ class IamAuthorizedActionEnforcementIntegrationTest {
     void aGuardrailNamedByItsIdIsCheckedAsTheArnOfTheCallersGuardrailOfThatId() {
         // The key holds "the GuardrailArn", so a request naming the guardrail by its ID alone is checked with the ARN
         // of the caller's guardrail of that ID in the request's Region, followed by the version as by its ARN.
-        String guardrail = "arn:aws:bedrock:us-east-1:%s:guardrail/gr1".formatted(ACCOUNT_ID);
+        Guardrail named = guardrailWithVersionOne();
+        String guardrail = named.arn();
+        String id = named.id();
         String draftOnly = guardedBy("StringEquals", guardrail);
-        invokeModel(draftOnly, "gr1", "DRAFT").statusCode(200);
+        invokeModel(draftOnly, id, "DRAFT").statusCode(200);
         invokeModel(draftOnly, "gr2", "DRAFT").statusCode(403);
-        converse(draftOnly, "converse", guardrailConfig("gr1", "DRAFT")).statusCode(200);
-        converse(draftOnly, "converse", guardrailConfig("gr1", "1")).statusCode(403);
+        converse(draftOnly, "converse", guardrailConfig(id, "DRAFT")).statusCode(200);
+        converse(draftOnly, "converse", guardrailConfig(id, "1")).statusCode(403);
 
         String versionOne = guardedBy("ArnEquals", guardrail + ":1");
-        invokeModel(versionOne, "gr1", "1").statusCode(200);
-        converse(versionOne, "converse-stream", guardrailConfig("gr1", "1")).statusCode(200);
+        invokeModel(versionOne, id, "1").statusCode(200);
+        converse(versionOne, "converse-stream", guardrailConfig(id, "1")).statusCode(200);
         converse(versionOne, "converse", guardrailConfig("gr2", "1")).statusCode(403);
     }
 
@@ -596,6 +599,38 @@ class IamAuthorizedActionEnforcementIntegrationTest {
         .when()
                 .post("/")
         .then();
+    }
+
+    private record Guardrail(String id, String arn) {
+    }
+
+    /** A guardrail of the account with a published version 1, which Converse applies; deleted after the test. */
+    private Guardrail guardrailWithVersionOne() {
+        JsonPath created = given()
+                .header("Authorization", auth(ACCOUNT_ID, "bedrock"))
+                .contentType("application/json")
+                .body("""
+                        {"name": "authorized-%s", "blockedInputMessaging": "blocked",
+                         "blockedOutputsMessaging": "blocked",
+                         "wordPolicyConfig": {"wordsConfig": [{"text": "blocked"}]}}
+                        """.formatted(UUID.randomUUID().toString().substring(0, 8)))
+        .when()
+                .post("/guardrails")
+        .then()
+                .statusCode(202)
+                .extract().jsonPath();
+        String id = created.getString("guardrailId");
+        cleanup.register(() -> given().header("Authorization", auth(ACCOUNT_ID, "bedrock"))
+                .delete("/guardrails/" + id).then().statusCode(202));
+        given()
+                .header("Authorization", auth(ACCOUNT_ID, "bedrock"))
+                .contentType("application/json")
+                .body("{}")
+        .when()
+                .post("/guardrails/" + id)
+        .then()
+                .statusCode(202);
+        return new Guardrail(id, created.getString("guardrailArn"));
     }
 
     /** A user allowed both inference actions only when the request's guardrail matches {@code value}. */
