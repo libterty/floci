@@ -693,4 +693,76 @@ class RequestConstraintCheckViolationsTest {
             throw new IllegalArgumentException(e);
         }
     }
+
+    private static final String UNION_MODEL = """
+            {"operations": {"Pick": "PickInput"},
+             "shapes": {
+               "PickInput": {"type": "structure", "members": {"Choice": "Choice", "Plain": "Plain"}},
+               "Choice": {"type": "structure", "union": true, "members": {"Text": "Word", "Number": "Count"}},
+               "Plain": {"type": "structure", "members": {"Text": "Word", "Number": "Count"}},
+               "Word": {"type": "string"},
+               "Count": {"type": "integer"}}}
+            """;
+
+    private static List<String> pick(RequestConstraintCheck.Messages messages, String request) {
+        return RequestConstraintCheck.of(json(UNION_MODEL), messages).violations("Pick", json(request));
+    }
+
+    @Test
+    void aMarkedUnionSetsExactlyOneMember() {
+        RequestConstraintCheck.Messages standard = RequestConstraintCheck.standardMessages("ValidationException");
+
+        assertEquals(List.of(), pick(standard, "{\"Choice\": {\"Text\": \"a\", \"Other\": 1}}"));
+        AwsException none = assertThrows(AwsException.class, () -> pick(standard, "{\"Choice\": {}}"));
+        assertEquals("Invalid parameter at 'Choice' failed to satisfy constraint: 'Member must be a union'",
+                none.getMessage());
+        assertThrows(AwsException.class, () -> pick(standard, "{\"Choice\": {\"Text\": \"a\", \"Number\": 1}}"));
+    }
+
+    @Test
+    void aUnionIsWordedAsTheServiceWordsIt() {
+        RequestConstraintCheck.Messages standard = RequestConstraintCheck.standardMessages("ValidationException");
+        RequestConstraintCheck.Messages own = new RequestConstraintCheck.Messages() {
+            @Override
+            public AwsException type(String path, String type) {
+                return standard.type(path, type);
+            }
+
+            @Override
+            public AwsException bounds(String path, String type, Long min, Long max, Number size) {
+                return standard.bounds(path, type, min, max, size);
+            }
+
+            @Override
+            public AwsException pattern(String path, String pattern) {
+                return standard.pattern(path, pattern);
+            }
+
+            @Override
+            public AwsException enumValue(String path, List<String> values) {
+                return standard.enumValue(path, values);
+            }
+
+            @Override
+            public AwsException required(String path) {
+                return standard.required(path);
+            }
+
+            @Override
+            public AwsException union(String path) {
+                return new AwsException("ValidationException", "one of " + path, 400);
+            }
+        };
+
+        assertEquals("one of Pick.Choice", assertThrows(AwsException.class,
+                () -> pick(own, "{\"Choice\": {}}")).getMessage());
+    }
+
+    @Test
+    void aStructureNotMarkedUnionKeepsAnyNumberOfMembers() {
+        RequestConstraintCheck.Messages standard = RequestConstraintCheck.standardMessages("ValidationException");
+
+        assertEquals(List.of(), pick(standard, "{\"Plain\": {}}"));
+        assertEquals(List.of(), pick(standard, "{\"Plain\": {\"Text\": \"a\", \"Number\": 1}}"));
+    }
 }

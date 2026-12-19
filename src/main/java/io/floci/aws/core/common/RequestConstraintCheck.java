@@ -54,6 +54,14 @@ public final class RequestConstraintCheck {
 
         /** The structure member at {@code path} is required but missing or null. */
         AwsException required(String path);
+
+        /**
+         * The union at {@code path} sets no member or more than one. Only a model generated with {@code union=True}
+         * marks a union, so a service that does not opt in never reaches this.
+         */
+        default AwsException union(String path) {
+            return type(path, "union");
+        }
     }
 
     /** Standard member-constraint messages, using the service's error code and HTTP 400. */
@@ -510,6 +518,15 @@ public final class RequestConstraintCheck {
         JsonNode shape = model.path("shapes").path(name);
         if (!value.isObject()) {
             throw messages.type(errorPath, "structure");
+        }
+        if (JsonNodes.asBoolean(shape.path("union"), false)) {
+            int set = 0;
+            for (String member : shape.path("members").propertyNames()) {
+                set += value.hasNonNull(member) ? 1 : 0;
+            }
+            if (set != 1) {
+                throw messages.union(errorPath);
+            }
         }
         Set<String> required = new HashSet<>();
         shape.path("required").forEach(member -> required.add(JsonNodes.asText(member)));
