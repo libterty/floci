@@ -4,6 +4,8 @@
 
 2026-12-17 補充：作者之後的 PR #11056、#11148、#11149、#11155、#11156、#11182、#11194、#11214、#11245、#11256、#11342，其他貢獻者的 #11278、#11280，以及 main 上 CloudFormation 的新慣例 #11289、#11367。被退回的 PR（#11194、#11214、#11245）的教訓集中在第七節，**開始任何新 PR 前先讀第七節**。
 
+2026-12-21 補充：guardrail 系列 #11574（ApplyGuardrail，6 輪以上才 approve）、#11710（not-found 訊息與 grounding follow-up）、#11576（Converse guardrail，開 review 前自查與 Codex review 抓到的問題）。教訓集中在第十節，**寫任何 guardrail 或「照 AWS 行為」的 PR 前先讀第十節**。
+
 欄位說明：「來源」是 comment 或 review 的連結；「誰提」是 maintainer 或 bot 名稱；「結果」是作者或貢獻者的處理方式：接受（有 commit 修正）、拒絕附理由（bot 標成 dismissed）、延後（另開 PR）。
 
 使用方式：開 PR 前逐條自查；bot 提出同類問題時，先看這裡的前例怎麼回。
@@ -125,4 +127,21 @@
 |---|------|------|------|------|
 | CF9 | 被取代資源由誰記錄，改由 `replacement-policy.tsv` 每個 type 一列決定，大多數是 `engine`（dispatcher 自己記），provisioner 不再呼叫 `ReplacementCleanup.record(...)`。`CfnSchemaCoverageTest` 鎖住 `provisioner` 的數量，只能變少 | https://github.com/floci-io/floci/pull/11289 、 https://github.com/floci-io/floci/pull/11367 | maintainer | main 的慣例 |
 | CF10 | 改到共用 helper（例如 `CfnPropertyTypes`）要另外先送一個 `fix:` PR，不和使用它的新功能放在同一個 PR | #11049 的處理、#11250 的決定 | 作者 | 規則 |
+
+## 十、照 AWS 行為實作（guardrail 系列的教訓）
+
+| # | 規則 | 來源 | 誰提 | 結果 |
+|---|------|------|------|------|
+| G1 | 寫任何錯誤路徑或回應欄位前，先把 evaluation suite 的 `wire/<service>/*.json`（逐字的 request/response 紀錄）和 `behavioral/` 都 grep 過一遍，逐條對齊。#11574 多跑好幾輪，就是因為只看 `behavioral/`、用猜的：路徑的判斷順序（先 identifier 再 version）、`INVALID_GUARDRAIL_ID` 的訊息、`No action.`、`output`、`blockedResponse`、regex 免費單位，maintainer 都是拿 `wire/` 的紀錄來指正 | https://github.com/floci-io/floci/pull/11574#pullrequestreview-6428003120 、 https://github.com/floci-io/floci/pull/11574#pullrequestreview-6430259212 | maintainer | 接受 |
+| G2 | model 的限制（union、pattern、長度、enum）不手寫重述，也不寫沒有出處的錯誤訊息（例如自創的 "Member must have exactly one member set"）。產生器缺功能就在產生器加 opt-in（`request_shapes.py` 的 `union=True`），訊息用 API Reference 的原文 | https://github.com/floci-io/floci/pull/11574#issuecomment-7868989650 | maintainer | 接受 |
+| G3 | 已經有的共用元件先找再寫：`core.common.DeadlineCharSequence`（regex 回溯保護）、`RequestConstraintCheck.StandardMessages`（只改一個方法時繼承它，不要整份轉發）、`core.common` 的 event stream encoder/decoder。新寫一份同功能的 class，maintainer 一定會要求併回去 | https://github.com/floci-io/floci/pull/11574#pullrequestreview-6423382894 、 https://github.com/floci-io/floci/pull/11574#pullrequestreview-6426520765 | maintainer | 接受 |
+| G4 | 測試 fixture 也只留一份：新測試要建 guardrail、寫 policy 時，先找既有測試的 builder（`BedrockEnforcedGuardrailFixtures`），把重複的搬到共用 fixture，並讓原本那幾個測試也改用它。順手把 maintainer 沒點名的第三份也收進來，maintainer 核准時會肯定 | https://github.com/floci-io/floci/pull/11710#pullrequestreview-6434711916 、 https://github.com/floci-io/floci/pull/11710#pullrequestreview-6439150703 | maintainer | 接受 |
+| G5 | 只實作有紀錄的行為。沒紀錄的情況（例如 INPUT 缺 grounding source、缺 query）不要猜一個拒絕；文件要把「AWS 有錄到」和「Floci 自己的選擇」分開寫，沒錄到的不能寫得像事實 | https://github.com/floci-io/floci/pull/11574#pullrequestreview-6430259212 、#11710 的 INPUT 問題 | maintainer、作者自查 | 接受 |
+| G6 | 不要用預設關閉的開關來「保護」現有使用者，讓 Floci 跟 AWS 不一樣（#11576 原本的 `guardrails.enabled`）。照 AWS 一律套用；連帶壞掉的既有測試（例如 IAM 測試用不存在的 guardrail `gr1`）要改成建真的資源 | #11576 自查（使用者決定） | 作者 | 接受 |
+| G7 | 遮罩（ANONYMIZE）不是封鎖：兩者 ApplyGuardrail 都回 `GUARDRAIL_INTERVENED`，要用 `blockedResponse` 區分。輸入被遮罩時，模型要讀遮罩後的文字繼續回答，不能把遮罩後的問題當成答案 | #11576 Codex review | Codex | 接受 |
+| G8 | 資源存在與否、請求形狀的檢查要在呼叫 backend 前完成，跟輸入有沒有文字無關（只有圖片也要先拒絕）。串流的 HTTP 200 一旦送出，之後的錯誤要轉成 event stream 的 exception frame，不能讓 client 收到斷掉的串流 | #11576 Codex review、自查 review | Codex、code-reviewer | 接受 |
+| G9 | 串流在檢查完成前失敗時，只送出 exception，不能把還沒檢查的內容送給 client。測試要涵蓋「受限文字 delta 之後接 exception」，不能只測 `messageStart` 接 exception | #11576 Codex review | Codex | 接受 |
+| G10 | 新功能會碰到前一個 PR 加的拒絕規則時要一起想：#11710 讓 OUTPUT 缺 grounding source 被拒，Converse 的輸出檢查就要帶上輸入的 `grounding_source`/`query`，沒有就在呼叫模型前拒絕，不能等模型跑完才回 400 | #11576 自查 review | code-reviewer | 接受 |
+| G11 | 回覆 maintainer 的 review 時，留言開頭要 tag 對方（`@pgermosen`）。事後編輯補 tag 不一定會通知，要另貼一則。回覆維持 2 到 3 句：commit sha、改了什麼、證據 | #11710 | 使用者 | 規則 |
+| G12 | 每次 push 前跑一輪獨立 review，一次修完再 push，不要讓 bot 一輪抓一個（#11574 因此多了好幾輪） | #11574 | 使用者 | 規則 |
 
