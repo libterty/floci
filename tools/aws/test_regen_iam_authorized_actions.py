@@ -133,6 +133,7 @@ BEDROCK_ANCHOR = {**BEDROCK_BEARER, "Operations": [
     own_operation("RetrieveAndGenerateStream", "RetrieveAndGenerate", "bedrock-agent-runtime"),
     *(own_operation(name, name) for name in TRUSTED_ACCESS),
     *(own_operation(name, name, "bedrock") for name in STORAGE),
+    own_operation("ApplyGuardrail", "ApplyGuardrail", "bedrock-runtime"),
     *({"Name": name, "AuthorizedActions": [{"Service": "bedrock", "Name": action} for action in actions],
        "SDK": [{"Name": "bedrock-runtime"}]} for name, actions in INVOKING.items())], "Actions": [
     *BEDROCK_BEARER["Actions"], {"Name": "Rerank"}, {"Name": "RetrieveAndGenerate"},
@@ -142,7 +143,8 @@ BEDROCK_ANCHOR = {**BEDROCK_BEARER, "Operations": [
     {"Name": "UpdateProject", "Resources": [{"Name": "project"}]},
     {"Name": "GetProject", "Resources": [{"Name": "project"}]},
     {"Name": "InvokeModelWithResponseStream", "Resources": [{"Name": "foundation-model"}]},
-    {"Name": "RenderPrompt", "Resources": [{"Name": kind} for kind in PROMPT_TYPES]}]}
+    {"Name": "RenderPrompt", "Resources": [{"Name": kind} for kind in PROMPT_TYPES]},
+    {"Name": "ApplyGuardrail", "Resources": [{"Name": "guardrail"}, {"Name": "guardrail-profile"}]}]}
 ORGANIZATIONS_ANCHOR = {"Name": "organizations", "Operations": [], "Actions": [{"Name": "DescribeOrganization"}]}
 
 
@@ -4159,6 +4161,63 @@ def test_prompt_permissions_the_reference_or_botocore_do_not_bear_out_fail_the_g
                                                                                          message):
     with pytest.raises(ValueError, match=message):
         r.bedrock_prompt_companions(documents, source, {"bedrock-runtime": model})
+
+
+# What the Amazon Bedrock user guide gives of applying a guardrail, as fetch_bedrock_guardrail_permissions.py and
+# fetch_bedrock_guardrail_conditions.py vendor it.
+GUARDRAIL_PERMISSIONS = {"action": {"action": "bedrock:ApplyGuardrail", "sentence": "bedrock:ApplyGuardrail – "
+                                    "Required to apply a guardrail during model invocation."}}
+
+
+def guardrail_keys(operations: list[str] = RENDERING, kind: str = "guardrail") -> dict:
+    return {"keys": [{"key": "bedrock:GuardrailIdentifier", "operations": operations, "member": "guardrailIdentifier",
+                      "type": kind, "arn": "arn:${Partition}:bedrock:${Region}:${Account}:guardrail/${GuardrailId}"}]}
+
+
+def guarding(applying: list[str] = RENDERING, kinds: tuple[str, ...] = ("guardrail", "guardrail-profile")) -> dict:
+    """Bedrock's anchor with `applying` listing bedrock:ApplyGuardrail beside their own action, which acts on
+    `kinds`."""
+    return {**BEDROCK_ANCHOR, "Operations": [
+        {**operation, "AuthorizedActions": [*operation["AuthorizedActions"],
+                                            *([{"Service": "bedrock", "Name": "ApplyGuardrail"}]
+                                              if operation["Name"] in applying else [])]}
+        for operation in BEDROCK_ANCHOR["Operations"]],
+        "Actions": [{**action, "Resources": [{"Name": kind} for kind in kinds]}
+                    if action["Name"] == "ApplyGuardrail" else action for action in BEDROCK_ANCHOR["Actions"]]}
+
+
+def test_a_model_invocation_applying_a_guardrail_needs_applying_it_on_the_guardrail_it_names():
+    found = r.bedrock_guardrail_companions([guarding()], GUARDRAIL_PERMISSIONS, guardrail_keys())["bedrock"]
+    # ApplyGuardrail is checked as the action itself, and the rest list it beside their own.
+    assert sorted(found) == RENDERING
+    for operation in RENDERING:
+        assert found[operation] == [{"action": "bedrock:ApplyGuardrail", "keyResource": "bedrock:GuardrailIdentifier",
+                                     "callerPolicyWhenChained": False}]
+    document = anchored()
+    document["companions"] = {"bedrock": found}
+    assert r.validate(document, []) == []
+    assert r.bedrock_guardrail_companions([guarding()], None, guardrail_keys()) == {}
+
+
+def test_a_key_resource_of_another_namespace_is_malformed():
+    document = anchored()
+    document["companions"] = {"bedrock": {"Converse": [{"action": "bedrock:ApplyGuardrail",
+                                                        "keyResource": "kms:EncryptionContextKeys",
+                                                        "callerPolicyWhenChained": False}]}}
+    assert r.validate(document, []) != []
+
+
+@pytest.mark.parametrize("documents, keys, message", [
+    ([guarding(kinds=("guardrail-profile",))], guardrail_keys(), "gives 0 keys"),
+    ([guarding()], guardrail_keys(kind="prompt"), "gives 0 keys"),
+    ([guarding()], guardrail_keys(RENDERING[1:]), "names no guardrail in"),
+    ([{**guarding(), "Actions": [action for action in guarding()["Actions"]
+                                 if action["Name"] != "ApplyGuardrail"]}], guardrail_keys(), "does not list"),
+])
+def test_guardrail_permissions_the_reference_or_the_key_page_do_not_bear_out_fail_the_generation(documents, keys,
+                                                                                                 message):
+    with pytest.raises(ValueError, match=message):
+        r.bedrock_guardrail_companions(documents, GUARDRAIL_PERMISSIONS, keys)
 
 
 # What the trusted access programs pages give, as fetch_bedrock_scope_permissions.py vendors them.
