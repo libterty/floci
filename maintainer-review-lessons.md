@@ -146,4 +146,5 @@
 | G12 | 每次 push 前跑一輪獨立 review，一次修完再 push，不要讓 bot 一輪抓一個（#11574 因此多了好幾輪） | #11574 | 使用者 | 規則 |
 | G13 | 修一個 bug 時，不能讓原本正常的輸入變差。#11782 為了擋 URL 帳密外露，加了「host 後面只能接清單內字元」的檢查，結果 URL 後面接反引號、全形句號、不換行空格、em dash、Markdown 連結時整段不再遮罩。reviewer 當時列成 nit、docs 也寫了，maintainer 仍要求改回「只拒絕 `@` 或非 port 的 `:`」。行為退步就算有文件說明也要修，並用測試鎖住原本正常的情況 | https://github.com/floci-io/floci/pull/11782 | maintainer | 接受 |
 | G14 | AWS 文件的前提條件清單本身就是依據：`bedrock:GetGuardrail`、`bedrock:RenderPrompt` 都只出現在 inference prerequisites，Service Reference 沒列，maintainer 仍要求照清單檢查。不要因為 Service Reference 沒列就把文件寫明的權限留給 maintainer 決定 | https://github.com/floci-io/floci/pull/11791 | maintainer | 接受 |
+| T13 | 測試裡的字串不要寫成 `localhost:` 或 `127.0.0.1:` 加四位數 port。`ParallelLocksInventoryTest` 只看原始碼文字，會把這種字串當成測試要開連線，要求加 `@ResourceLock(ParallelLocks.PORTS)`，CI 就失敗（#11782 的 `http://localhost:8080: up`）。只是當文字用時，換成 `example.com` 之類的 host；真的會開連線才加 lock | https://github.com/floci-io/floci/pull/11782 | CI | 接受 |
 
