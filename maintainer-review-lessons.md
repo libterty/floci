@@ -144,4 +144,6 @@
 | G10 | 新功能會碰到前一個 PR 加的拒絕規則時要一起想：#11710 讓 OUTPUT 缺 grounding source 被拒，Converse 的輸出檢查就要帶上輸入的 `grounding_source`/`query`，沒有就在呼叫模型前拒絕，不能等模型跑完才回 400 | #11576 自查 review | code-reviewer | 接受 |
 | G11 | 回覆 maintainer 的 review 時，留言開頭要 tag 對方（`@pgermosen`）。事後編輯補 tag 不一定會通知，要另貼一則。回覆維持 2 到 3 句：commit sha、改了什麼、證據 | #11710 | 使用者 | 規則 |
 | G12 | 每次 push 前跑一輪獨立 review，一次修完再 push，不要讓 bot 一輪抓一個（#11574 因此多了好幾輪） | #11574 | 使用者 | 規則 |
+| G13 | 修一個 bug 時，不能讓原本正常的輸入變差。#11782 為了擋 URL 帳密外露，加了「host 後面只能接清單內字元」的檢查，結果 URL 後面接反引號、全形句號、不換行空格、em dash、Markdown 連結時整段不再遮罩。reviewer 當時列成 nit、docs 也寫了，maintainer 仍要求改回「只拒絕 `@` 或非 port 的 `:`」。行為退步就算有文件說明也要修，並用測試鎖住原本正常的情況 | https://github.com/floci-io/floci/pull/11782 | maintainer | 接受 |
+| G14 | AWS 文件的前提條件清單本身就是依據：`bedrock:GetGuardrail`、`bedrock:RenderPrompt` 都只出現在 inference prerequisites，Service Reference 沒列，maintainer 仍要求照清單檢查。不要因為 Service Reference 沒列就把文件寫明的權限留給 maintainer 決定 | https://github.com/floci-io/floci/pull/11791 | maintainer | 接受 |
 
