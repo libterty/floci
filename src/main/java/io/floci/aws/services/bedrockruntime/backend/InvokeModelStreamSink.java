@@ -20,6 +20,9 @@ import java.util.Base64;
  */
 abstract class InvokeModelStreamSink implements CliStreamWriter.Sink {
 
+    /** This operation's stream exception for a timeout. */
+    static final String TIMEOUT_EXCEPTION = "modelTimeoutException";
+
     private static final byte[] CHUNK_PREFIX = "{\"bytes\":\"".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] CHUNK_SUFFIX = "\"}".getBytes(StandardCharsets.US_ASCII);
 
@@ -28,6 +31,8 @@ abstract class InvokeModelStreamSink implements CliStreamWriter.Sink {
     private final OutputStream out;
     private final long startNanos;
     private long firstByteMillis = -1;
+    private ObjectNode lastChunkFields;
+    private String guardrailResponseId;
 
     /** {@code startNanos} is when the request started on {@link System#nanoTime}, for {@code firstByteLatency}. */
     InvokeModelStreamSink(ObjectMapper mapper, OutputStream out, String modelId, long startNanos) {
@@ -44,7 +49,22 @@ abstract class InvokeModelStreamSink implements CliStreamWriter.Sink {
 
     @Override
     public final String timeoutExceptionType() {
-        return "modelTimeoutException";
+        return TIMEOUT_EXCEPTION;
+    }
+
+    /** Fields a guardrail adds to the last chunk, next to the invocation metrics. */
+    final void lastChunkFields(ObjectNode fields) {
+        this.lastChunkFields = fields;
+    }
+
+    /** Marks an answer the guardrail wrote without the model: its own response id, and no invocation metrics. */
+    final void answeredByGuardrail(String responseId) {
+        this.guardrailResponseId = responseId;
+    }
+
+    /** The response id: the guardrail's for an answer it wrote, otherwise {@code own}. */
+    protected final String responseId(String own) {
+        return guardrailResponseId == null ? own : guardrailResponseId;
     }
 
     /** The protocol error for a toolUse delta on a Converse block that no tool-use contentBlockStart opened. */
@@ -73,12 +93,23 @@ abstract class InvokeModelStreamSink implements CliStreamWriter.Sink {
         AwsEventStreamWriter.writeEvent(out, "chunk", payload);
     }
 
+    /** Writes {@code event} as the last chunk, with the invocation metrics of {@code metadata}. */
+    protected final void lastChunk(ObjectNode event, ObjectNode metadata) {
+        if (guardrailResponseId == null) {
+            event.set("amazon-bedrock-invocationMetrics", invocationMetrics(metadata));
+        }
+        if (lastChunkFields != null) {
+            event.setAll(lastChunkFields);
+        }
+        chunk(event);
+    }
+
     /**
      * The {@code amazon-bedrock-invocationMetrics} Bedrock adds to the last native event: token counts
      * from the {@code metadata} usage, {@code invocationLatency} from its {@code metrics.latencyMs}, and
      * {@code firstByteLatency} measured when the first chunk was written.
      */
-    protected final ObjectNode invocationMetrics(ObjectNode metadata) {
+    private ObjectNode invocationMetrics(ObjectNode metadata) {
         InvokeModelResult.Metrics measured = InvokeModelResult.Metrics.of(metadata);
         ObjectNode metrics = mapper.createObjectNode();
         metrics.put("inputTokenCount", measured.inputTokenCount());

@@ -14,6 +14,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.io.OutputStream;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Thin orchestration layer for Bedrock Runtime: delegates Converse, ConverseStream, InvokeModel and
@@ -50,7 +51,13 @@ public class BedrockRuntimeService {
         return backend().converse(modelId, bedrockRequest);
     }
 
-    public InvokeModelResult buildInvokeModelResponse(String modelId, byte[] body) {
+    /** {@code region} is resolved only when the request is guarded. */
+    public InvokeModelResult buildInvokeModelResponse(String modelId, byte[] body, InvokeModelGuard.Headers headers,
+            Supplier<String> region) {
+        if (guarded(headers)) {
+            return backend().invokeModel(modelId, body,
+                    new InvokeModelGuard(guardrails, region.get(), objectMapper, headers));
+        }
         return backend().invokeModel(modelId, body);
     }
 
@@ -64,14 +71,28 @@ public class BedrockRuntimeService {
     }
 
     private boolean guarded(ObjectNode bedrockRequest) {
-        return config.services().bedrockRuntime().guardrails().enabled() && ConverseGuardrail.requested(bedrockRequest);
+        return guardrailsEnabled() && ConverseGuardrail.requested(bedrockRequest);
+    }
+
+    /** An empty identifier header names no guardrail, as AWS documents. */
+    private boolean guarded(InvokeModelGuard.Headers headers) {
+        return guardrailsEnabled() && headers.identifier() != null && !headers.identifier().isEmpty();
+    }
+
+    private boolean guardrailsEnabled() {
+        return config.services().bedrockRuntime().guardrails().enabled();
     }
 
     public int countTokens(String modelId, ObjectNode bedrockRequest, ObjectMapper objectMapper) {
         return BedrockTokenCounter.countTokens(bedrockRequest, objectMapper);
     }
 
-    public Consumer<OutputStream> buildInvokeModelWithResponseStreamResponse(String modelId, byte[] body) {
+    public Consumer<OutputStream> buildInvokeModelWithResponseStreamResponse(String modelId, byte[] body,
+            InvokeModelGuard.Headers headers, Supplier<String> region) {
+        if (guarded(headers)) {
+            return backend().invokeModelWithResponseStream(modelId, body,
+                    new InvokeModelGuard(guardrails, region.get(), objectMapper, headers));
+        }
         return backend().invokeModelWithResponseStream(modelId, body);
     }
 

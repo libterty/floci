@@ -16,6 +16,11 @@ public interface BedrockBackend {
 
     InvokeModelResult invokeModel(String modelId, byte[] body);
 
+    /** InvokeModel with {@code guardrail} applied; only the {@code cli} backend applies it, the others ignore it. */
+    default InvokeModelResult invokeModel(String modelId, byte[] body, InvokeModelGuardrail guardrail) {
+        return invokeModel(modelId, body);
+    }
+
     Consumer<OutputStream> converseStream(String modelId, ObjectNode bedrockRequest);
 
     /**
@@ -30,5 +35,14 @@ public interface BedrockBackend {
         throw new AwsException("UnsupportedOperationException",
                 "InvokeModelWithResponseStream is not supported by Floci yet. "
                         + "Use InvokeModel or Converse instead.", 501);
+    }
+
+    /**
+     * InvokeModelWithResponseStream with {@code guardrail} applied, as
+     * {@link #invokeModel(String, byte[], InvokeModelGuardrail)}.
+     */
+    default Consumer<OutputStream> invokeModelWithResponseStream(String modelId, byte[] body,
+            InvokeModelGuardrail guardrail) {
+        return invokeModelWithResponseStream(modelId, body);
     }
 }

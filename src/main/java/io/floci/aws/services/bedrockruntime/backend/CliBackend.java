@@ -2,6 +2,7 @@ package io.floci.aws.services.bedrockruntime.backend;
 
 import io.floci.aws.config.EmulatorConfig;
 import io.floci.aws.core.common.AwsArnUtils;
+import io.floci.aws.core.common.AwsEventStreamDecoder;
 import io.floci.aws.core.common.AwsException;
 import io.floci.aws.core.common.RegionResolver;
 import io.floci.aws.services.bedrock.BedrockService;
@@ -16,6 +17,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
@@ -180,10 +182,29 @@ public class CliBackend implements BedrockBackend {
         InvokeModelFormat format = InvokeModelFormat.select(modelId, profileModelIds);
         ObjectNode response = converse(modelId, profileModelIds,
                 format.toConverseRequest(objectMapper, modelId, request, false));
+        return result(format.toInvokeModelResponse(objectMapper, modelId, response), response);
+    }
+
+    /**
+     * {@link #invokeModel(String, byte[])} with {@code guardrail} applied to the Converse request the body is
+     * translated to; the guardrail's refusals come before any command starts.
+     */
+    @Override
+    public InvokeModelResult invokeModel(String modelId, byte[] body, InvokeModelGuardrail guardrail) {
+        ObjectNode request = guardrail.prepare(InvokeModelFormat.readBody(objectMapper, body));
+        List<String> profileModelIds = profileModelIds(modelId);
+        InvokeModelFormat format = InvokeModelFormat.select(modelId, profileModelIds);
+        InvokeModelGuardrail.Answer answer = guardrail.invoke(
+                format.toConverseRequest(objectMapper, modelId, request, false),
+                converseRequest -> converse(modelId, profileModelIds, converseRequest),
+                response -> format.toInvokeModelResponse(objectMapper, modelId, response));
+        return result(answer.body(), answer.converse());
+    }
+
+    private InvokeModelResult result(ObjectNode body, ObjectNode converseResponse) {
         try {
-            return new InvokeModelResult(
-                    objectMapper.writeValueAsBytes(format.toInvokeModelResponse(objectMapper, modelId, response)),
-                    InvokeModelResult.Metrics.of(response));
+            return new InvokeModelResult(objectMapper.writeValueAsBytes(body),
+                    InvokeModelResult.Metrics.of(converseResponse));
         } catch (JacksonException e) {
             throw new AwsException("InternalServerException", "Failed to serialize the InvokeModel response.", 500);
         }
@@ -218,6 +239,62 @@ public class CliBackend implements BedrockBackend {
         ObjectNode converseRequest = format.toConverseRequest(objectMapper, modelId, request, true);
         return startStream(modelId, profileModelIds, converseRequest,
                 (output, startNanos) -> format.streamSink(objectMapper, modelId, request, output, startNanos));
+    }
+
+    /**
+     * {@link #invokeModelWithResponseStream(String, byte[])} with {@code guardrail} applied: the answer is held until
+     * checked, then written as the format's chunks; any failure after the 200 is an exception frame.
+     */
+    @Override
+    public Consumer<OutputStream> invokeModelWithResponseStream(String modelId, byte[] body,
+            InvokeModelGuardrail guardrail) {
+        ObjectNode request = guardrail.prepare(InvokeModelFormat.readBody(objectMapper, body));
+        List<String> profileModelIds = profileModelIds(modelId);
+        InvokeModelFormat format = InvokeModelFormat.select(modelId, profileModelIds);
+        long startNanos = System.nanoTime();
+        Consumer<OutputStream> guarded = guardrail.invokeStream(
+                format.toConverseRequest(objectMapper, modelId, request, true),
+                converseRequest -> startStream(modelId, profileModelIds, converseRequest, (output, started) ->
+                        CliStreamWriter.eventStream(objectMapper, output, InvokeModelStreamSink.TIMEOUT_EXCEPTION)));
+        return output -> {
+            InvokeModelStreamSink sink = format.streamSink(objectMapper, modelId, request, output, startNanos);
+            ByteArrayOutputStream held = new ByteArrayOutputStream();
+            try {
+                guarded.accept(held);
+            } catch (RuntimeException e) {
+                LOG.debugv(e, "bedrock-runtime guarded stream failed after the response started: modelId={0}",
+                        modelId);
+                sink.exception(CliStreamWriter.STREAM_ERROR, streamError(e.getMessage()));
+                return;
+            }
+            sink.lastChunkFields(guardrail.lastChunkFields());
+            if (guardrail.inputBlocked()) {
+                sink.answeredByGuardrail(InvokeModelGuardrail.responseId());
+            }
+            replay(AwsEventStreamDecoder.decode(held.toByteArray()), sink);
+        };
+    }
+
+    /** Writes checked ConverseStream frames to {@code sink}; a format that cannot take them ends with an exception. */
+    private void replay(List<AwsEventStreamDecoder.Message> messages, CliStreamWriter.Sink sink) {
+        try {
+            for (AwsEventStreamDecoder.Message message : messages) {
+                if (!(objectMapper.readTree(message.payload()) instanceof ObjectNode payload)) {
+                    continue;
+                }
+                if (message.isException()) {
+                    sink.exception(message.headers().get(":exception-type"), payload);
+                    return;
+                }
+                sink.event(message.type(), payload);
+            }
+        } catch (CliProtocol.ProtocolException e) {
+            sink.exception(CliStreamWriter.STREAM_ERROR, streamError(e.getMessage()));
+        }
+    }
+
+    private ObjectNode streamError(String message) {
+        return objectMapper.createObjectNode().put("message", message == null ? "The stream failed." : message);
     }
 
     /**

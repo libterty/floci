@@ -15,6 +15,18 @@ case "$request" in
     echo '{"messageStop":{"stopReason":"end_turn"}}'
     echo '{"metadata":{"usage":{"inputTokens":3,"outputTokens":5}}}'
     ;;
+  *'"modelId":"anthropic.cli-masked"'*'{Codename}'*)
+    # InvokeModelGuardrailIntegrationTest: tells whether the guardrail masked the prompt before it arrived.
+    echo '{"contentBlockDelta":{"delta":{"text":"The prompt arrived masked."}}}'
+    ;;
+  *'"modelId":"anthropic.cli-masked"'*)
+    echo '{"contentBlockDelta":{"delta":{"text":"The prompt arrived unmasked."}}}'
+    ;;
+  *'"modelId":"anthropic.cli-timeout"'*)
+    # A timeout reported after the first content, once the stream has started.
+    echo '{"contentBlockDelta":{"delta":{"text":"partial"}}}'
+    echo '{"error":{"kind":"timeout","message":"The model took too long."}}'
+    ;;
   *'"modelId":"cli-tool"'*'"toolResult":'*)
     # The turn after a tool call: keeps the request next to $1 for the test to read, then answers.
     printf '%s' "$request" > "$(dirname "$1")/tool-result-request.json"

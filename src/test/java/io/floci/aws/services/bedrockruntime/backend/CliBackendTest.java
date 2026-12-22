@@ -42,8 +42,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 import static io.floci.aws.testing.ProcessAssertions.assertProcessGone;
@@ -53,6 +55,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.lessThan;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -83,6 +86,10 @@ class CliBackendTest {
     private static final String ANTHROPIC_BODY = """
             {"anthropic_version": "bedrock-2023-05-31", "max_tokens": 64,
              "messages": [{"role": "user", "content": "hi"}]}
+            """;
+    private static final String GUARDED_ANTHROPIC_BODY = """
+            {"anthropic_version": "bedrock-2023-05-31", "max_tokens": 64,
+             "messages": [{"role": "user", "content": "hi"}], "amazon-bedrock-guardrailConfig": {"tagSuffix": "abc"}}
             """;
     /** The deadline of a request a test times out by moving the clock past it, not by waiting. */
     private static final Duration DEADLINE = Duration.ofSeconds(30);
@@ -950,6 +957,210 @@ class CliBackendTest {
 
         assertProcessGone(pidFile);
         awaitNoRunningCommands(backend);
+    }
+
+    @Test
+    void invokeModel_withAGuardrailRefusesBeforeTheCommandStarts() throws IOException {
+        Path started = dir.resolve("started");
+        CliBackend backend = backend("touch '" + started + "'\n");
+        InvokeModelGuardrail refusing = new PassThroughGuardrail() {
+            @Override
+            public ObjectNode prepare(ObjectNode body) {
+                throw new AwsException("ValidationException", "refused", 400);
+            }
+        };
+
+        assertThrows(AwsException.class, () -> backend.invokeModel(ANTHROPIC_MODEL_ID, utf8(ANTHROPIC_BODY), refusing));
+        assertThrows(AwsException.class,
+                () -> backend.invokeModelWithResponseStream(ANTHROPIC_MODEL_ID, utf8(ANTHROPIC_BODY), refusing));
+
+        assertFalse(Files.exists(started));
+        assertEquals(0, backend.runningCommands());
+    }
+
+    @Test
+    void invokeModel_withAGuardrailSendsTheBodyItPreparedAndReturnsItsAnswer() throws IOException {
+        Path captured = dir.resolve("stdin.json");
+        CliBackend backend = backend("cat > '" + captured + "'\n" + """
+                echo '{"contentBlockDelta":{"delta":{"text":"Hello"}}}'
+                echo '{"messageStop":{"stopReason":"end_turn"}}'
+                echo '{"metadata":{"usage":{"inputTokens":3,"outputTokens":5}}}'
+                """);
+
+        InvokeModelResult result = backend.invokeModel(ANTHROPIC_MODEL_ID, utf8(GUARDED_ANTHROPIC_BODY),
+                new PassThroughGuardrail());
+
+        JsonNode stdin = MAPPER.readTree(Files.readString(captured));
+        assertFalse(stdin.path("request").has("additionalModelRequestFields"));
+        JsonNode response = MAPPER.readTree(result.body());
+        assertEquals("Hello", response.path("content").path(0).path("text").stringValue());
+        assertEquals("NONE", response.path("amazon-bedrock-guardrailAction").stringValue());
+        assertEquals(5L, result.metrics().outputTokenCount());
+    }
+
+    @Test
+    void invokeModelWithResponseStream_withAGuardrailPutsItsFieldsOnTheLastChunk() throws IOException {
+        Path captured = dir.resolve("stdin.json");
+        CliBackend backend = backend("cat > '" + captured + "'\n" + """
+                echo '{"contentBlockDelta":{"delta":{"text":"Hello"}}}'
+                echo '{"messageStop":{"stopReason":"end_turn"}}'
+                echo '{"metadata":{"usage":{"inputTokens":3,"outputTokens":5}}}'
+                """);
+        Consumer<OutputStream> stream = backend.invokeModelWithResponseStream(ANTHROPIC_MODEL_ID,
+                utf8(GUARDED_ANTHROPIC_BODY), new PassThroughGuardrail());
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        stream.accept(out);
+
+        List<JsonNode> chunks = InvokeModelStreamEvents.chunks(out.toByteArray());
+        assertThat(InvokeModelStreamEvents.types(chunks), contains("message_start", "content_block_start",
+                "content_block_delta", "content_block_stop", "message_delta", "message_stop"));
+        JsonNode last = chunks.get(chunks.size() - 1);
+        assertEquals("NONE", last.path("amazon-bedrock-guardrailAction").stringValue());
+        assertEquals(5, last.path("amazon-bedrock-invocationMetrics").path("outputTokenCount").intValue());
+        assertFalse(MAPPER.readTree(Files.readString(captured)).path("request").has("additionalModelRequestFields"));
+    }
+
+    @Test
+    void invokeModelWithResponseStream_withAGuardrailKeepsATimeoutAsModelTimeoutException() throws IOException {
+        CliBackend backend = backend("""
+                echo '{"contentBlockDelta":{"delta":{"text":"partial"}}}'
+                echo '{"error":{"kind":"timeout","message":"too slow"}}'
+                """);
+        Consumer<OutputStream> stream = backend.invokeModelWithResponseStream(ANTHROPIC_MODEL_ID,
+                utf8(ANTHROPIC_BODY), new PassThroughGuardrail());
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        stream.accept(out);
+
+        List<InvokeModelStreamEvents.Event> events = InvokeModelStreamEvents.decode(out.toByteArray());
+        InvokeModelStreamEvents.Event last = events.get(events.size() - 1);
+        assertTrue(last.exception());
+        assertEquals("modelTimeoutException", last.type());
+        assertEquals("too slow", last.body().path("message").stringValue());
+    }
+
+    @Test
+    void invokeModelWithResponseStream_withAGuardrailSendsAFailureAfterTheResponseStartedAsAnExceptionFrame()
+            throws IOException {
+        CliBackend backend = backend("""
+                echo '{"contentBlockDelta":{"delta":{"text":"Hello"}}}'
+                echo '{"messageStop":{"stopReason":"end_turn"}}'
+                """);
+        InvokeModelGuardrail failing = new PassThroughGuardrail() {
+            @Override
+            public Consumer<OutputStream> invokeStream(ObjectNode request,
+                    Function<ObjectNode, Consumer<OutputStream>> model) {
+                Consumer<OutputStream> stream = model.apply(request);
+                return out -> {
+                    stream.accept(out);
+                    throw new UncheckedIOException(new IOException("guardrail store unreadable"));
+                };
+            }
+        };
+        Consumer<OutputStream> stream = backend.invokeModelWithResponseStream(ANTHROPIC_MODEL_ID,
+                utf8(ANTHROPIC_BODY), failing);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        stream.accept(out);
+
+        List<InvokeModelStreamEvents.Event> events = InvokeModelStreamEvents.decode(out.toByteArray());
+        assertEquals(1, events.size());
+        assertTrue(events.getFirst().exception());
+        assertEquals("modelStreamErrorException", events.getFirst().type());
+        assertThat(events.getFirst().body().path("message").stringValue(),
+                containsString("guardrail store unreadable"));
+    }
+
+    @Test
+    void invokeModelWithResponseStream_aGuardrailsOwnAnswerHasItsIdAndNoInvocationMetrics() throws IOException {
+        Path started = dir.resolve("started");
+        CliBackend backend = backend("touch '" + started + "'\n");
+        InvokeModelGuardrail blocking = new PassThroughGuardrail() {
+            @Override
+            public Consumer<OutputStream> invokeStream(ObjectNode request,
+                    Function<ObjectNode, Consumer<OutputStream>> model) {
+                return out -> InvokeModelStreamEvents.write(new CliStreamWriter(MAPPER,
+                        CliStreamWriter.eventStream(MAPPER, out), System.nanoTime()),
+                        "{\"contentBlockDelta\":{\"delta\":{\"text\":\"Prompt refused.\"}}}",
+                        "{\"messageStop\":{\"stopReason\":\"end_turn\"}}",
+                        "{\"metadata\":{\"usage\":{\"inputTokens\":0,\"outputTokens\":0}}}");
+            }
+
+            @Override
+            public boolean inputBlocked() {
+                return true;
+            }
+        };
+        Consumer<OutputStream> stream = backend.invokeModelWithResponseStream(ANTHROPIC_MODEL_ID,
+                utf8(ANTHROPIC_BODY), blocking);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        stream.accept(out);
+
+        List<JsonNode> chunks = InvokeModelStreamEvents.chunks(out.toByteArray());
+        assertThat(chunks.getFirst().path("message").path("id").stringValue(),
+                matchesPattern("bedrock-guardrails-[0-9a-f]{8}"));
+        assertEquals(0, chunks.getFirst().path("message").path("usage").path("input_tokens").asInt(-1));
+        JsonNode last = chunks.getLast();
+        assertEquals("message_stop", last.path("type").stringValue());
+        assertFalse(last.has("amazon-bedrock-invocationMetrics"));
+        assertEquals("NONE", last.path("amazon-bedrock-guardrailAction").stringValue());
+        assertFalse(Files.exists(started));
+    }
+
+    @Test
+    void invokeModelWithResponseStream_withAGuardrailPutsItsFieldsOnTheLastChatCompletionChunk() throws IOException {
+        CliBackend backend = backend("""
+                cat > /dev/null
+                echo '{"contentBlockDelta":{"delta":{"text":"Hello"}}}'
+                echo '{"messageStop":{"stopReason":"end_turn"}}'
+                """);
+        Consumer<OutputStream> stream = backend.invokeModelWithResponseStream("openai.gpt-oss-20b-1:0", utf8("""
+                {"messages": [{"role": "user", "content": "hi"}], "max_completion_tokens": 1, "stream": true,
+                 "stream_options": {"include_usage": true}}
+                """), new PassThroughGuardrail());
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        stream.accept(out);
+
+        JsonNode last = InvokeModelStreamEvents.chunks(out.toByteArray()).getLast();
+        assertEquals("NONE", last.path("amazon-bedrock-guardrailAction").stringValue());
+        assertTrue(last.has("amazon-bedrock-invocationMetrics"));
+        assertTrue(last.has("usage"));
+    }
+
+    /** A guardrail that removes its body field, then lets every answer through with action NONE. */
+    private static class PassThroughGuardrail implements InvokeModelGuardrail {
+
+        @Override
+        public ObjectNode prepare(ObjectNode body) {
+            ObjectNode prepared = body.deepCopy();
+            prepared.remove("amazon-bedrock-guardrailConfig");
+            return prepared;
+        }
+
+        @Override
+        public Answer invoke(ObjectNode request, UnaryOperator<ObjectNode> model, UnaryOperator<ObjectNode> toBody) {
+            ObjectNode converse = model.apply(request);
+            return new Answer(toBody.apply(converse).put("amazon-bedrock-guardrailAction", "NONE"), converse);
+        }
+
+        @Override
+        public Consumer<OutputStream> invokeStream(ObjectNode request,
+                Function<ObjectNode, Consumer<OutputStream>> model) {
+            return model.apply(request);
+        }
+
+        @Override
+        public ObjectNode lastChunkFields() {
+            return MAPPER.createObjectNode().put("amazon-bedrock-guardrailAction", "NONE");
+        }
+
+        @Override
+        public boolean inputBlocked() {
+            return false;
+        }
     }
 
     @Test
