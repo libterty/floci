@@ -8,7 +8,8 @@ import java.util.regex.Pattern;
 
 /**
  * The PII entity types whose format the Bedrock user guide, or a standard it names, pins: a pattern and a check each.
- * Types missing here need context and are not evaluated; {@code docs/services/bedrock-runtime.md} names each source.
+ * Types missing here need context, and only a classifier evaluates them; {@code docs/services/bedrock-runtime.md}
+ * names each source.
  */
 final class GuardrailPiiDetectors {
 
@@ -70,7 +71,36 @@ final class GuardrailPiiDetectors {
                     + "[A-Z]" + AFTER)),
             Map.entry("VEHICLE_IDENTIFICATION_NUMBER", whole(BEFORE + "[A-HJ-NPR-Z0-9]{17}" + AFTER)));
 
+    private static final Map<String, String> DEFINITIONS = Map.ofEntries(
+            Map.entry("ADDRESS", "A physical address, such as a street address with a building number, a city, a "
+                    + "state or a postal code."),
+            Map.entry("AGE", "A person's age, in years, months or days."),
+            Map.entry("NAME", "The name of a person, such as a first name, a last name or a full name; not the name "
+                    + "of a business, a product or a place."),
+            Map.entry("PHONE", "A telephone number or a fax number."),
+            Map.entry("USERNAME", "A name that identifies a user of an account, such as a login or a handle."),
+            Map.entry("PASSWORD", "A string that authenticates an account, such as a password or a passphrase."),
+            Map.entry("DRIVER_ID", "The number of a driver's license."),
+            Map.entry("LICENSE_PLATE", "The registration number of a vehicle, as on its license plate."),
+            Map.entry("CREDIT_DEBIT_CARD_CVV", "The three or four digit verification code of a credit or debit "
+                    + "card."),
+            Map.entry("CREDIT_DEBIT_CARD_EXPIRY", "The expiration date of a credit or debit card, such as 05/27."),
+            Map.entry("PIN", "A personal identification number of at least four digits, for a bank account or a "
+                    + "card."),
+            Map.entry("SWIFT_CODE", "A SWIFT or BIC code of eight or eleven characters that identifies a bank."),
+            Map.entry("AWS_SECRET_KEY", "An AWS secret access key that goes with an access key id."),
+            Map.entry("US_BANK_ACCOUNT_NUMBER", "The number of a bank account in the United States."),
+            Map.entry("US_PASSPORT_NUMBER", "The number of a United States passport."),
+            Map.entry("CA_HEALTH_NUMBER", "A Canadian health service number."),
+            Map.entry("UK_UNIQUE_TAXPAYER_REFERENCE_NUMBER", "A United Kingdom Unique Taxpayer Reference number, ten "
+                    + "digits."));
+
     private GuardrailPiiDetectors() {
+    }
+
+    /** The one-line definition of a type that needs context and has no detector, or null for any other type. */
+    static String definition(String type) {
+        return DEFINITIONS.get(type);
     }
 
     /** The detector for a {@code GuardrailPiiEntityType} name, or null when Floci does not evaluate that type. */

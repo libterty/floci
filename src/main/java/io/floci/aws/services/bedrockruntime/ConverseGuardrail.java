@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -37,6 +38,9 @@ final class ConverseGuardrail {
     private static final String GUARD_CONTENT = "guardContent";
     private static final String TEXT = "text";
     private static final String CONTENT_BLOCK_INDEX = "contentBlockIndex";
+    /** The exceptions the ConverseStreamOutput union has a member for. */
+    private static final Set<String> STREAM_EXCEPTIONS = Set.of("internalServerException",
+            "modelStreamErrorException", "validationException", "throttlingException", "serviceUnavailableException");
 
     private final ApplyGuardrailService guardrails;
     private final String region;
@@ -177,12 +181,19 @@ final class ConverseGuardrail {
                 stream.accept(held);
                 answerStream(AwsEventStreamDecoder.decode(held.toByteArray()), out);
             } catch (AwsException e) {
-                String code = e.getErrorCode();
-                AwsEventStreamWriter.writeException(mapper, out,
-                        Character.toLowerCase(code.charAt(0)) + code.substring(1),
+                AwsEventStreamWriter.writeException(mapper, out, streamException(e.getErrorCode()),
                         JSON.objectNode().put("message", e.getMessage()));
             }
         };
+    }
+
+    /** The ConverseStreamOutput exception for {@code code}: its own when the union has it, else a server error. */
+    private static String streamException(String code) {
+        String name = Character.toLowerCase(code.charAt(0)) + code.substring(1);
+        if (STREAM_EXCEPTIONS.contains(name)) {
+            return name;
+        }
+        return "modelTimeoutException".equals(name) ? "modelStreamErrorException" : "internalServerException";
     }
 
     private void answerStream(List<AwsEventStreamDecoder.Message> messages, OutputStream out) {
@@ -279,9 +290,8 @@ final class ConverseGuardrail {
         for (JsonNode message : modelRequest.path("messages")) {
             collect(message.path("content"), guardedOnly, blocks, qualifiers);
         }
-        guardrails.requireGuardrail(region, identifier, version, qualifiers.stream()
-                .anyMatch(blockQualifiers -> blockQualifiers.valueStream()
-                        .anyMatch(qualifier -> "grounding_source".equals(qualifier.stringValue(null)))));
+        guardrails.requireGuardrail(region, identifier, version, qualified(qualifiers, "grounding_source"),
+                qualified(qualifiers, "query"));
         if (blocks.isEmpty()) {
             return new ModelInput(modelRequest, null);
         }
@@ -302,6 +312,11 @@ final class ConverseGuardrail {
             }
         }
         return new ModelInput(modelRequest, null);
+    }
+
+    private static boolean qualified(List<JsonNode> qualifiers, String name) {
+        return qualifiers.stream().anyMatch(blockQualifiers -> blockQualifiers.valueStream()
+                .anyMatch(qualifier -> name.equals(qualifier.stringValue(null))));
     }
 
     /** The input's ApplyGuardrail content; its grounding sources and queries are kept for the output check. */

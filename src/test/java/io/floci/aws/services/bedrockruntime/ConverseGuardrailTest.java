@@ -192,7 +192,7 @@ class ConverseGuardrailTest {
     void aGuardrailThatDoesNotExistIsRefusedBeforeTheModelRuns() {
         AwsException missing = new AwsException("ValidationException",
                 "The guardrail identifier or version provided in the request does not exist.", 400);
-        doThrow(missing).when(guardrails).requireGuardrail(REGION, GUARDRAIL_ID, "DRAFT", false);
+        doThrow(missing).when(guardrails).requireGuardrail(REGION, GUARDRAIL_ID, "DRAFT", false, false);
         ObjectNode request = request(null);
         ((ArrayNode) request.path("messages").path(0).path("content")).addObject().putObject("image")
                 .put("format", "png").putObject("source").put("bytes", "iVBORw0KGgo=");
@@ -214,7 +214,7 @@ class ConverseGuardrailTest {
         }
         converse(request);
 
-        verify(guardrails).requireGuardrail(REGION, GUARDRAIL_ID, "DRAFT", true);
+        verify(guardrails).requireGuardrail(REGION, GUARDRAIL_ID, "DRAFT", true, true);
         ObjectNode output = evaluated.get(1);
         assertEquals(List.of("A harmless answer.", "grounding_source text", "query text"), texts(output));
         assertEquals("grounding_source", output.path("content").path(1).path("text").path("qualifiers").path(0)
@@ -313,7 +313,7 @@ class ConverseGuardrailTest {
 
         converse(request);
 
-        verify(guardrails).requireGuardrail(REGION, GUARDRAIL_ID, "DRAFT", true);
+        verify(guardrails).requireGuardrail(REGION, GUARDRAIL_ID, "DRAFT", true, false);
         assertEquals(List.of("Guarded source."), texts(evaluated.get(0)));
         ObjectNode output = evaluated.get(1);
         assertEquals(List.of("A harmless answer.", "Guarded source."), texts(output));
@@ -479,14 +479,28 @@ class ConverseGuardrailTest {
         });
 
         assertEquals(List.of("exception"), types(messages));
-        assertEquals("modelTimeoutException", messages.getFirst().headers().get(":exception-type"));
+        assertEquals("modelStreamErrorException", messages.getFirst().headers().get(":exception-type"));
+    }
+
+    @Test
+    void anExceptionTheStreamHasNoMemberForIsSentAsAnInternalServerException() {
+        ObjectNode request = request(null, "Hi.");
+        Consumer<OutputStream> stream = new ConverseGuardrail(guardrails, REGION, mapper, request)
+                .converseStream(request, sent -> fixture.streamingModel(sent, "Hello."));
+        when(guardrails.apply(any(), any(), any(), any())).thenThrow(new AwsException("AccessDeniedException",
+                "denied", 403));
+
+        List<AwsEventStreamDecoder.Message> messages = drain(stream);
+
+        assertEquals(List.of("exception"), types(messages));
+        assertEquals("internalServerException", messages.getFirst().headers().get(":exception-type"));
     }
 
     @Test
     void aGroundingGuardrailWithoutItsSourceRefusesAStreamBeforeTheModelRuns() {
         AwsException noSource = new AwsException("ValidationException",
                 "The provided request does not contain the grounding source.", 400);
-        doThrow(noSource).when(guardrails).requireGuardrail(REGION, GUARDRAIL_ID, "DRAFT", false);
+        doThrow(noSource).when(guardrails).requireGuardrail(REGION, GUARDRAIL_ID, "DRAFT", false, false);
         ObjectNode request = request(null, "Hi.");
 
         assertSame(noSource, assertThrows(AwsException.class, () -> new ConverseGuardrail(guardrails, REGION, mapper,
