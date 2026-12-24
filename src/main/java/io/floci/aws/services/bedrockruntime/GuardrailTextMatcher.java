@@ -95,9 +95,22 @@ final class GuardrailTextMatcher {
             piiApplies = true;
             GuardrailPiiDetectors.Detector detector = GuardrailPiiDetectors.of(type);
             if (detector != null) {
-                piiEntities.add(new Rule(type, null, detector.pattern(), action(entity, prefix), detector.accepted()));
+                piiEntities.add(new Rule(type, null, detector.pattern(), entityAction(entity, prefix),
+                        detector.accepted()));
             }
         }
+    }
+
+    /**
+     * An entity's action; one set to {@code NONE} only through {@code action} still blocks INPUT,
+     * as recorded for EMAIL.
+     */
+    private static String entityAction(JsonNode entity, String prefix) {
+        if ("input".equals(prefix) && entity.path("inputAction").stringValue(null) == null
+                && "NONE".equals(entity.path("action").stringValue(null))) {
+            return "BLOCKED";
+        }
+        return action(entity, prefix);
     }
 
     /** The assessment's action for a regex or PII entity, from its action for the source or else its {@code action}. */
